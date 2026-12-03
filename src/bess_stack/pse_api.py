@@ -16,9 +16,10 @@ API field map https://api.raporty.pse.pl/EndpointsMap.pdf):
                                connection in 2025
     afrr_price   crb-rozl      average balancing energy price of aFRR activations up / down (CEB aFRRg/aFRRd)
                                and the imbalance price CEN, PLN/MWh, 15 min
-    offers       popmb-rmb     accepted portfolio offers for balancing capacity in the basic procurement
-                               (anonymous): offered MW (pom) and offer price (com, PLN/MW per hour), hourly,
-                               many rows per hour
+    offers       popmb-rmb     portfolio offers for balancing capacity (OPMB) in the basic procurement, published
+                               after PSE's final verification of the offers ("Oferty portfolio na moce
+                               bilansujace"): every verified offer, not only the ones that won (anonymous);
+                               offered MW (pom) and offer price (com, PLN/MW per hour), hourly, many rows per hour
 
 Products (capacity reserve types): FCR (frequency containment), aFRR (automatic frequency restoration), mFRRd
 (manual frequency restoration, direct activation) and RR (replacement reserve), each up ("g") and down ("d").

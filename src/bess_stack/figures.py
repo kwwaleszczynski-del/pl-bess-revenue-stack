@@ -13,8 +13,8 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
 import matplotlib.dates as mdates  # noqa: E402
+import matplotlib.pyplot as plt  # noqa: E402
 import matplotlib.ticker  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
@@ -129,7 +129,7 @@ def _segments(row: pd.Series) -> dict[str, float]:
     return out
 
 
-def _stacked_bars(ax, labels, segs: list[dict[str, float]], width=0.7, keys=None):
+def _stacked_bars(ax, labels, segs: list[dict[str, float]], width=0.7, keys=None, tops=None):
     keys = keys or ["arbitrage"] + FAMILIES
     x = np.arange(len(labels))
     pos = np.zeros(len(labels))
@@ -141,9 +141,10 @@ def _stacked_bars(ax, labels, segs: list[dict[str, float]], width=0.7, keys=None
                linewidth=1.5)
         pos += np.where(vals >= 0, vals, 0)
         neg += np.where(vals < 0, vals, 0)
-    for xi, s in zip(x, segs):
+    tops = pos if tops is None else np.maximum(pos, np.asarray(tops, float))
+    for xi, s in zip(x, segs, strict=True):
         total = sum(s.values())
-        ax.text(xi, max(pos[xi], 0) * 1.01 + 1, f"{total / 1000:,.0f}k", ha="center", va="bottom", fontsize=8.5,
+        ax.text(xi, max(tops[xi], 0) * 1.01 + 1, f"{total / 1000:,.0f}k", ha="center", va="bottom", fontsize=8.5,
                 color=INK2)
     ax.set_xticks(x, labels)
     ax.axhline(0, color=MUTED, linewidth=0.8)
@@ -152,20 +153,26 @@ def _stacked_bars(ax, labels, segs: list[dict[str, float]], width=0.7, keys=None
 
 def revenue_stack(r: Analysis, path: Path):
     t = r.tables["revenue_last12"]
-    labels, segs = [], []
+    labels, segs, persist = [], [], []
     for e in (1, 2, 4):
         for s, name in (("arbitrage", "arbitrage"), ("reserves", "reserves"), ("stacked", "stacked")):
             cfg = f"{s}_{e}h"
             if cfg in t.index:
                 labels.append(f"{e} h\n{name}")
                 segs.append(_segments(t.loc[cfg]))
+                p = f"{cfg}_persist"
+                persist.append(float(t.loc[p, "total"]) if p in t.index else np.nan)
     fig, ax = plt.subplots(figsize=(11, 4.4))
     _stacked_bars(ax, labels, segs)
+    if np.isfinite(persist).any():
+        ax.plot(np.arange(len(labels)), persist, linestyle="none", marker="_", markersize=34, markeredgewidth=2.5,
+                color=INK)
+        ax.plot([], [], color=INK, linewidth=2.5, label="Reserves chosen a day ahead")    # legend proxy
     a, b = r.last12
     ax.set_ylabel("PLN per MW per year")
-    ax.set_title(f"Revenue of a 1 MW battery by strategy and duration ({a:%d %b %Y} to {b:%d %b %Y}, perfect "
-                 "foresight)", loc="left")
-    ax.legend(loc="upper left", ncols=5)
+    ax.set_title(f"Revenue of a 1 MW battery by strategy and duration ({a:%d %b %Y} to {b:%d %b %Y}); bars: perfect "
+                 "foresight", loc="left")
+    ax.legend(loc="upper left", ncols=3)
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
@@ -225,7 +232,11 @@ def saturation(r: Analysis, path: Path):
     if f is not None:
         labels = [f"{int(v):,}" for v in f.index]
         segs = [_segments(f.loc[v]) for v in f.index]
-        _stacked_bars(ax, labels, segs, width=0.65)
+        hi = f["total_hi"] if "total_hi" in f else None
+        _stacked_bars(ax, labels, segs, width=0.65, tops=hi)
+        if hi is not None:
+            ax.errorbar(np.arange(len(f)), f["total"], yerr=[f["total"] - f["total_lo"], f["total_hi"] - f["total"]],
+                        fmt="none", ecolor=INK, elinewidth=1.2, capsize=3)
         ax.axhline(f["arbitrage_only"].iloc[0], color=INK, linewidth=1.5, label="Arbitrage only")
         ax.set_xlabel("fleet of identical 2 h batteries, MW")
         ax.set_ylabel("PLN per MW per year")

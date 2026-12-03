@@ -87,14 +87,21 @@ def figures(r: Analysis) -> dict[str, dict]:
                                 "shapes": [{"type": "line", "xref": "paper", "x0": 0, "x1": 1, "y0": 1, "y1": 1,
                                             "line": {"color": "@axis", "width": 1}}]}}
     rv = t["revenue_last12"]
-    labels, segs = [], []
+    labels, segs, persist = [], [], []
     for e in (1, 2, 4):
         for s in ("arbitrage", "reserves", "stacked"):
             cfg = f"{s}_{e}h"
             if cfg in rv.index:
                 labels.append(f"{e} h {s}")
                 segs.append(_segments(rv.loc[cfg]))
-    figs["revenue"] = {"data": _stack_traces(labels, segs),
+                persist.append(rv.loc[f"{cfg}_persist", "total"] if f"{cfg}_persist" in rv.index else None)
+    traces = _stack_traces(labels, segs)
+    if any(v is not None for v in persist):
+        traces.append({"type": "scatter", "mode": "markers", "x": labels, "y": _num(persist, 0),
+                       "name": "Reserves chosen a day ahead",
+                       "marker": {"symbol": "line-ew-open", "size": 34, "line": {"width": 3, "color": "@ink"}},
+                       "hovertemplate": "%{y:,.0f} PLN/MW/yr<extra>reserves chosen a day ahead</extra>"})
+    figs["revenue"] = {"data": traces,
                        "layout": {"barmode": "relative", "bargap": 0.3,
                                   "yaxis": {"title": {"text": "PLN per MW per year"}}}}
     mr = t["monthly_revenue"]
@@ -114,7 +121,8 @@ def figures(r: Analysis) -> dict[str, dict]:
     if sens["stacked"].notna().sum() > 1:
         figs["sensitivity"] = {"data": [
             {"type": "bar", "orientation": "h", "y": list(sens.index), "x": _num(sens["stacked"], 0),
-             "name": "Stacking", "marker": {"color": "@afrr"}, "hovertemplate": "%{x:,.0f} PLN/MW/yr<extra>Stacking</extra>"},
+             "name": "Stacking", "marker": {"color": "@afrr"},
+             "hovertemplate": "%{x:,.0f} PLN/MW/yr<extra>Stacking</extra>"},
             {"type": "bar", "orientation": "h", "y": list(sens.index), "x": _num(sens["arbitrage"], 0),
              "name": "Arbitrage only", "marker": {"color": "@arbitrage"},
              "hovertemplate": "%{x:,.0f} PLN/MW/yr<extra>Arbitrage only</extra>"},
@@ -128,14 +136,22 @@ def figures(r: Analysis) -> dict[str, dict]:
                                    "y": _num(c.loc[k, "mean_price"]), "name": LABELS[k],
                                    "line": {"color": f"@{family(k)}", "width": 2},
                                    "hovertemplate": "%{x} MW: %{y:.0f} PLN/MW/h"} for k in group],
-                         "layout": {"xaxis": {"title": {"text": "battery MW offered every hour"}, "range": [0, 1500]},
+                         "layout": {"xaxis": {"title": {"text": "battery MW offered every hour"},
+                                              "range": [0, 1500]},
                                     "yaxis": {"title": {"text": "mean clearing price, PLN/MW/h"},
                                               "rangemode": "tozero"}, "hovermode": "x unified"}}
     if "fleet" in t:
         f = t["fleet"]
         fl = [f"{int(v):,} MW" for v in f.index]
         traces = _stack_traces(fl, [_segments(f.loc[v]) for v in f.index])
-        traces.append({"type": "scatter", "mode": "lines", "x": fl, "y": _num([f["arbitrage_only"].iloc[0]] * len(f), 0),
+        if "total_lo" in f:
+            traces.append({"type": "scatter", "mode": "markers", "x": fl, "y": _num(f["total"], 0),
+                           "name": "Range of the last iterations", "marker": {"size": 1, "color": "@ink"},
+                           "error_y": {"type": "data", "symmetric": False, "array": _num(f["total_hi"] - f["total"], 0),
+                                       "arrayminus": _num(f["total"] - f["total_lo"], 0), "color": "@ink"},
+                           "hovertemplate": "%{y:,.0f} PLN/MW/yr<extra>settled ex post</extra>"})
+        arb_only = _num([f["arbitrage_only"].iloc[0]] * len(f), 0)
+        traces.append({"type": "scatter", "mode": "lines", "x": fl, "y": arb_only,
                        "name": "Arbitrage only", "line": {"color": "@ink", "width": 2},
                        "hovertemplate": "%{y:,.0f} PLN/MW/yr<extra>Arbitrage only</extra>"})
         figs["fleet"] = {"data": traces, "layout": {"barmode": "relative", "bargap": 0.3,
@@ -179,6 +195,10 @@ def kpi_tiles(r: Analysis) -> str:
     if "arbitrage_2h" in rv.index:
         cells.append(_tile("2 h battery, arbitrage only", _fmt(rv.loc["arbitrage_2h", "total"] / 1000, ",.0f", "k"),
                            "PLN/MW/yr on the day-ahead price RCE"))
+    if "stacked_2h_persist" in rv.index:
+        cells.append(_tile("2 h stacking, reserves chosen a day ahead",
+                           _fmt(rv.loc["stacked_2h_persist", "total"] / 1000, ",.0f", "k"),
+                           "PLN/MW/yr, previous day's allocation, no foresight of capacity prices"))
     if "market_room" in t:
         room = t["market_room"]["mean_mw"]
         cells.append(_tile("Reserve market size, upward", _fmt(room[UP].sum(), ",.0f", " MW"),
@@ -192,7 +212,8 @@ def kpi_tiles(r: Analysis) -> str:
     if "capacity_layer" in t:
         cl = t["capacity_layer"]
         y = cl.index.max()
-        cells.append(_tile(f"Capacity market, {y} auction terms", _fmt(cl.loc[y, "revenue_pln_mw_year"] / 1000, ",.0f", "k"),
+        cells.append(_tile(f"Capacity market, {y} auction terms",
+                           _fmt(cl.loc[y, "revenue_pln_mw_year"] / 1000, ",.0f", "k"),
                            f"PLN/MW/yr ({_fmt(cl.loc[y, 'closing_price_pln_kw_year'], '.2f')} PLN/kW/yr x KWD "
                            f"{_fmt(100 * cl.loc[y, 'kwd_battery'], '.2f')}%)"))
     a, b = r.last12
@@ -209,7 +230,8 @@ REV_COLS = {"total": ("Total", ",.0f"), "arbitrage_net": ("Arbitrage net", ",.0f
 
 def revenue_tables(r: Analysis) -> tuple[str, str]:
     t = r.tables
-    base = [f"{s}_{e}h" for e in (1, 2, 4) for s in ("arbitrage", "reserves", "stacked")]
+    base = [f"{s}_{e}h{x}" for e in (1, 2, 4) for s, x in (("arbitrage", ""), ("reserves", ""), ("stacked", ""),
+                                                          ("reserves", "_persist"), ("stacked", "_persist"))]
     last = t["revenue_last12"].reindex([c for c in base if c in t["revenue_last12"].index]).copy()
     last["arbitrage_net"] = last["arbitrage"] - last["degradation"]
     ann = t["annual"].copy()
@@ -230,11 +252,12 @@ def write_dashboard(r: Analysis, out_dir: Path) -> Path:
     ma["product"] = ma["product"].map(LABELS)
     market_table = table_html(ma.set_index(["year", "product"]),
                               {"mean_price": ("Mean price PLN/MW/h", ",.1f"), "mean_mw": ("Mean MW bought", ",.0f"),
-                               "max_mw": ("Max MW", ",.0f"), "cost_mpln": ("Cost, PLN million", ",.1f")}, "Year, product")
+                               "max_mw": ("Max MW", ",.0f"), "cost_mpln": ("Cost, PLN million", ",.1f")},
+                              "Year, product")
     corr = t["market_correlation"].reset_index()
     corr["product"] = corr["product"].map(LABELS)
-    corr_table = table_html(corr.set_index(["year", "product"]), {"pearson": ("Pearson", ".2f"),
-                                                                    "spearman": ("Spearman", ".2f"), "n": ("Hours", ",.0f")},
+    corr_table = table_html(corr.set_index(["year", "product"]),
+                            {"pearson": ("Pearson", ".2f"), "spearman": ("Spearman", ".2f"), "n": ("Hours", ",.0f")},
                             "Year, product")
     depth_table = table_html(t["market_depth_last12"].rename(index=LABELS),
                              {"bought_mw": ("MW bought, basic", ",.0f"),
@@ -242,8 +265,16 @@ def write_dashboard(r: Analysis, out_dir: Path) -> Path:
                               "offered_mw": ("MW offered, basic", ",.0f"), "cover": ("Offered / bought", ".2f")},
                              "Product")
     tr = t["market_trend"].rename(index=LABELS)
-    trend_table = table_html(tr, {"pln_per_year": ("PLN/MW/h per year", ",.1f"), "pct_per_year": ("% per year", ".0f"),
-                                  "first": ("First month", ",.0f"), "last": ("Last full month", ",.0f")}, "Product")
+    trend_table = table_html(tr, {"months": ("Complete months", ",.0f"), "pln_per_year": ("PLN/MW/h per year", ",.1f"),
+                                  "pct_per_year": ("% per year", ".0f"), "pct_lo": ("95% CI low", ".0f"),
+                                  "pct_hi": ("95% CI high", ".0f"), "first": ("First month", ",.0f"),
+                                  "last": ("Last full month", ",.0f")}, "Product")
+    spread_table = ""
+    if "revenue_spread" in t:
+        spread_table = table_html(t["revenue_spread"], {"p05": ("P5", ",.0f"), "p50": ("Median", ",.0f"),
+                                                        "p95": ("P95", ",.0f"), "min": ("Min", ",.0f"),
+                                                        "max": ("Max", ",.0f"),
+                                                        "combinations": ("Synthetic years", ",.0f")}, "Configuration")
     room_table = sat_note = fleet_table = ""
     if "market_room" in t:
         room = t["market_room"].rename(index=LABELS)
@@ -258,21 +289,30 @@ def write_dashboard(r: Analysis, out_dir: Path) -> Path:
     if "fleet" in t:
         f = t["fleet"].copy()
         f["arbitrage_net"] = f["arbitrage"] - f["degradation"]
-        fleet_table = table_html(f, {"total": ("Total", ",.0f"), "arbitrage_net": ("Arbitrage net", ",.0f"),
-                                     "reserves": ("Reserves", ",.0f"), "cycles_per_day": ("Cycles/day", ".2f")},
+        fleet_table = table_html(f, {"total": ("Total", ",.0f"), "total_lo": ("Range low", ",.0f"),
+                                     "total_hi": ("Range high", ",.0f"), "arbitrage_net": ("Arbitrage net", ",.0f"),
+                                     "reserves": ("Reserves", ",.0f"), "cycles_per_day": ("Cycles/day", ".2f"),
+                                     "regret": ("Gain of a deviating battery", ",.0f"),
+                                     "herding_lo": ("All switch at once, low", ",.0f"),
+                                     "herding_hi": ("All switch at once, high", ",.0f")},
                                  "Fleet MW")
     cap_table = ""
     if "capacity_layer" in t:
-        cap_table = table_html(t["capacity_layer"], {"closing_price_pln_kw_year": ("Closing price PLN/kW/yr", ",.2f"),
-                                                     "kwd_battery": ("KWD batteries", ".4f"),
-                                                     "revenue_pln_mw_year": ("PLN/MW/yr", ",.0f")}, "Delivery year")
+        cap_table = table_html(t["capacity_layer"],
+                               {"closing_price_pln_kw_year": ("Closing price PLN/kW/yr", ",.2f"),
+                                "kwd_battery": ("KWD batteries", ".4f"), "revenue_pln_mw_year": ("PLN/MW/yr", ",.0f")},
+                               "Delivery year")
     act_table = ""
     if "activation" in t:
-        act_table = table_html(t["activation"], {"days": ("Days", ",.0f"),
-                                                 "afrr_capacity_per_year": ("aFRR capacity PLN/MW/yr", ",.0f"),
-                                                 "activation_margin_per_year": ("Activation margin PLN/MW/yr", ",.0f"),
-                                                 "energy_up_mwh_per_year": ("MWh up / yr", ",.0f"),
-                                                 "energy_down_mwh_per_year": ("MWh down / yr", ",.0f")}, "Configuration")
+        act_table = table_html(t["activation"], {
+            "days": ("Days", ",.0f"), "afrr_capacity_per_year": ("aFRR capacity PLN/MW/yr", ",.0f"),
+            "activation_margin_per_year": ("Activation margin PLN/MW/yr", ",.0f"),
+            "activation_margin_winsor_per_year": ("Margin, prices winsorised P1-P99", ",.0f"),
+            "top_tail_share": ("Share from top 0.1% quarter-hours", ".0%"),
+            "monthly_min_per_year": ("Monthly min, per year", ",.0f"),
+            "monthly_max_per_year": ("Monthly max, per year", ",.0f"),
+            "energy_up_mwh_per_year": ("MWh up / yr", ",.0f"), "energy_down_mwh_per_year": ("MWh down / yr", ",.0f")},
+            "Configuration")
     status = r.meta.get("status", {})
     replacements = {
         "%%PLOTLY%%": PLOTLY_JS,
@@ -283,6 +323,7 @@ def write_dashboard(r: Analysis, out_dir: Path) -> Path:
         "%%MARKET%%": market_table,
         "%%CORR%%": corr_table,
         "%%TREND%%": trend_table,
+        "%%SPREAD%%": spread_table,
         "%%DEPTH%%": depth_table,
         "%%ROOM%%": room_table,
         "%%SATNOTE%%": html.escape(sat_note),
@@ -403,8 +444,10 @@ included). Partial years: 2024 from 14 June, the current year to date.</p>
 
 <h2 class="section">Revenue of a 1 MW battery</h2>
 <div class="grid">
-<section class="card wide"><h2>Strategies and durations, last 12 months</h2><p>Arbitrage is net of the degradation
-cost; reserves are capacity payments only.</p><div id="revenue" class="chart" style="height:380px"></div>
+<section class="card wide"><h2>Strategies and durations, last 12 months</h2><p>Bars: perfect foresight, including
+which product pays most in each hour. Black ticks: the reserves offered are the previous day's allocation (same
+local hour), so the capacity prices are not known in advance; arbitrage is still optimised on the day's prices.
+Arbitrage is net of the degradation cost; reserves are capacity payments only.</p><div id="revenue" class="chart" style="height:380px"></div>
 <div class="table-wrap">%%LAST12%%</div></section>
 <section class="card wide"><h2>Month by month, 2 h battery</h2><p>Stacking strategy by source, with the
 arbitrage-only strategy of the same battery for comparison.</p><div id="monthly" class="chart" style="height:380px"></div></section>
@@ -416,9 +459,15 @@ be held per MW of reserve.</p><div id="sensitivity" class="chart" style="height:
 Download: <a href="revenue_annual.csv">revenue_annual.csv</a>, <a href="revenue_last12.csv">revenue_last12.csv</a>,
 <a href="capacity_prices_monthly.csv">capacity_prices_monthly.csv</a>.</p>
 <div class="table-wrap">%%ANNUAL%%</div>
+<details><summary>Spread of the annual result (synthetic years from the observed months)</summary>
+<p class="note">Every complete month (20 days or more) is one observation of its calendar month; a synthetic year
+takes one observation of each calendar month, all combinations, PLN per MW per year.</p>
+<div class="table-wrap">%%SPREAD%%</div></details>
 <details><summary>Variant: aFRR activation energy on top of the capacity payment</summary>
 <p class="note">Activated pro rata to the aFRR capacity bought, paid the platform price and replaced at the day-ahead
-price with losses; only since the connection to the European aFRR platform.</p>
+price with losses; only since the connection to the European aFRR platform. The platform prices have extreme
+quarter-hours, so the margin is also shown with both activation prices winsorised at their 1st and 99th
+percentiles, with the share earned in the top 0.1% of quarter-hours and the range of the monthly results.</p>
 <div class="table-wrap">%%ACTIVATION%%</div></details></section>
 
 <h2 class="section">How many batteries fit?</h2>
@@ -428,7 +477,10 @@ battery MW bidding 0 enters the published offer stack of every hour.</p><div id=
 <section class="card"><h2>One product, rising battery volume, downward</h2><p>Same for the downward products.</p>
 <div id="curves_down" class="chart"></div></section>
 <section class="card wide"><h2>A fleet of stacking batteries</h2><p>Each battery of the fleet runs the same optimiser;
-their offers lower the clearing prices, the loop is repeated until it settles. Energy prices are kept as observed.</p>
+their offers lower the clearing prices. The fleet offers the running average of the best responses so far and is
+paid the prices these offers set; bars are the mean of the last four of twelve iterations, whiskers their range.
+The table also shows what one battery could still gain by deviating (zero in an equilibrium) and the revenue if
+every battery switched to the same best response at once. Energy prices are kept as observed.</p>
 <div id="fleet" class="chart" style="height:380px"></div><div class="table-wrap">%%FLEET%%</div></section>
 </div>
 <section class="card wide" style="margin-top:16px"><h2>Market room</h2><p class="note">%%SATNOTE%%</p>

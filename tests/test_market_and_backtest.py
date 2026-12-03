@@ -1,15 +1,25 @@
 from __future__ import annotations
 
+from datetime import date
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from bess_stack import capacity_market, market
-from bess_stack.backtest import RunConfig, annualise, build_days, period_summary, run_configs
+from bess_stack.backtest import (
+    RunConfig,
+    annualise,
+    build_days,
+    month_resample,
+    period_summary,
+    previous_day_reserves,
+    run_configs,
+)
 from bess_stack.optimizer import BatteryParams
 from bess_stack.pse_api import PRODUCTS
 
-from conftest import synthetic_offers
+from conftest import synthetic_capacity, synthetic_energy, synthetic_offers
 
 
 def test_build_days_skips_incomplete_days(week):
@@ -104,6 +114,51 @@ def test_trend_of_halving_prices():
     tr = market.trends(monthly)
     assert tr.loc["fcr_up", "pct_per_year"] == pytest.approx(-50.0, abs=1e-6)
     assert tr.loc["fcr_up", "pln_per_year"] < 0
+    assert tr.loc["fcr_up", "pct_lo"] == pytest.approx(-50.0, abs=1e-6)     # no noise: a zero-width interval
+
+
+def test_trend_interval_covers_noisy_slope():
+    rng = np.random.default_rng(3)
+    months = [f"{2024 + i // 12}-{i % 12 + 1:02d}" for i in range(36)]
+    t = np.arange(36) / 12
+    monthly = pd.DataFrame({k: 100 * 0.8 ** t * np.exp(rng.normal(0, 0.05, 36)) for k in PRODUCTS}, index=months)
+    tr = market.trends(monthly)
+    assert (tr["pct_lo"] < tr["pct_per_year"]).all() and (tr["pct_per_year"] < tr["pct_hi"]).all()
+    assert ((tr["pct_lo"] < -20) & (-20 < tr["pct_hi"])).mean() >= 5 / 7
+
+
+def test_complete_months_drop_partial_ones(week):
+    _, price, _ = week
+    assert market.complete_months(price) == []
+    _, full = synthetic_capacity(date(2025, 6, 14), date(2025, 8, 3))
+    assert market.complete_months(full) == ["2025-07"]
+
+
+def test_previous_day_allocation_by_local_hour():
+    """Spring DST change: 30 March 2025 has 23 local hours (no 02:00)."""
+    energy = synthetic_energy(date(2025, 3, 29), date(2025, 4, 1))
+    price, _ = synthetic_capacity(date(2025, 3, 29), date(2025, 4, 1))
+    days = build_days(energy, price)
+    assert [len(d.hours) for d in days] == [24, 23, 24]
+    reserves = {d.business_date: np.arange(len(d.hours))[:, None] * np.ones((1, len(PRODUCTS))) for d in days}
+    fixed = previous_day_reserves(days, reserves)
+    assert set(fixed) == {date(2025, 3, 30), date(2025, 3, 31)}
+    assert fixed[date(2025, 3, 30)][:, 0].tolist() == [0, 1] + list(range(3, 24))     # local hours of the 29th
+    # the 31st: local hour 2 was missing on the 30th -> zero; hours after it shift by one position
+    assert fixed[date(2025, 3, 31)][:, 0].tolist() == [0, 1, 0] + list(range(2, 23))
+
+
+def test_month_resample_enumerates_calendar_month_combinations():
+    rows = []
+    for year, level in ((2025, 1000.0), (2026, 3000.0)):
+        for m in range(1, 13):
+            for d in range(1, 21):
+                rows.append({"config": "x", "business_date": date(year, m, d), "total": level})
+    rows.append({"config": "x", "business_date": date(2027, 1, 1), "total": 1e9})     # one day: not a month
+    out = month_resample(pd.DataFrame(rows)).loc["x"]
+    assert out["months"] == 24 and out["combinations"] == 2 ** 12
+    assert out["min"] == pytest.approx(365 * 1000) and out["max"] == pytest.approx(365 * 3000)
+    assert out["p05"] < out["p50"] < out["p95"]
 
 
 def test_capacity_market_layer():

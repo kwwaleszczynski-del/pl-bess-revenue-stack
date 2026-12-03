@@ -1,5 +1,6 @@
-"""One pass of the whole study: market statistics, backtest of the strategies, sensitivity, aFRR activation
-variant, reserve saturation and the capacity market layer.
+"""One pass of the whole study: market statistics, backtest of the strategies (perfect foresight and a day-ahead
+persistence baseline), sensitivity, spread of the annual result, aFRR activation variant, reserve saturation and the
+capacity market layer.
 
 Usage:
     data = load_data(Path("data"), today=date.today())
@@ -18,7 +19,16 @@ import numpy as np
 import pandas as pd
 
 from bess_stack import activation, capacity_market, market, saturation
-from bess_stack.backtest import RunConfig, annualise, build_days, monthly, period_summary, run_configs
+from bess_stack.backtest import (
+    RunConfig,
+    annualise,
+    build_days,
+    month_resample,
+    monthly,
+    period_summary,
+    previous_day_reserves,
+    run_configs,
+)
 from bess_stack.optimizer import DURATION_REQUIREMENT, BatteryParams
 from bess_stack.pse_api import HISTORY_START, SERIES, SeriesStatus, load_series
 
@@ -47,6 +57,13 @@ def load_data(cache_dir: Path, today: date, start: date = HISTORY_START, end: da
 
 def base_configs() -> list[RunConfig]:
     return [RunConfig(f"{s}_{e}h", BatteryParams(energy_mwh=e), s) for e in DURATIONS for s in STRATEGY_NAMES]
+
+
+def persistence_configs() -> list[RunConfig]:
+    """Reserves offered as the previous day's perfect-foresight allocation (same local hour), arbitrage optimised
+    around them; the base configuration of the same name without ``_persist`` supplies the allocation."""
+    return [RunConfig(f"{s}_{e}h_persist", BatteryParams(energy_mwh=e), s, group="persistence")
+            for e in DURATIONS for s in ("reserves", "stacked")]
 
 
 def sensitivity_configs() -> list[RunConfig]:
@@ -92,7 +109,11 @@ class Analysis:
         if "market_room" in t:
             s["market_room_mw"] = {k: round(float(v), 0) for k, v in t["market_room"]["mean_mw"].items()}
         if "fleet" in t:
-            s["fleet_total_pln_mw_year"] = {int(k): round(float(v), 0) for k, v in t["fleet"]["total"].items()}
+            s["fleet_total_pln_mw_year"] = {int(k): [round(float(r[c]), 0) for c in ("total", "total_lo", "total_hi")]
+                                            for k, r in t["fleet"].iterrows()}
+        if "revenue_spread" in t:
+            s["revenue_spread_pln_mw_year"] = {c: {k: round(float(v), 0) for k, v in r[["p05", "p50", "p95"]].items()}
+                                               for c, r in t["revenue_spread"].iterrows()}
         if "capacity_layer" in t:
             s["capacity_market_pln_mw_year"] = {int(k): round(float(v), 0)
                                                 for k, v in t["capacity_layer"]["revenue_pln_mw_year"].items()}
@@ -108,7 +129,7 @@ def _common_period(frames: dict[str, pd.DataFrame]) -> tuple[date, date]:
     return first, last
 
 
-def run_analysis(data: Data, workers: int | None = None, fleets_mw=FLEETS_MW, iterations: int = 8,
+def run_analysis(data: Data, workers: int | None = None, fleets_mw=FLEETS_MW, iterations: int = 12,
                  sensitivity: bool = True, saturation_days: int = 365) -> Analysis:
     f = data.frames
     start, end = _common_period(f)
@@ -130,10 +151,9 @@ def run_analysis(data: Data, workers: int | None = None, fleets_mw=FLEETS_MW, it
     t["market_depth"] = market.monthly_depth(cap_volume, f["sup_volume"], f["offers"])
     t["market_depth_last12"] = market.depth_summary(cap_volume, f["sup_volume"], f["offers"], *last12)
     t["market_correlation"] = market.correlations(cap_price, rce)
-    complete = t["market_monthly_prices"]
-    if (end + timedelta(days=1)).month == end.month:     # drop the running month from the trend
-        complete = complete.iloc[:-1]
-    t["market_trend"] = market.trends(complete)
+    # trend over complete months only (not the half June 2024 nor the running month)
+    full = market.complete_months(cap_price)
+    t["market_trend"] = market.trends(t["market_monthly_prices"].loc[lambda m: m.index.isin(full)])
     t["market_rce_monthly"] = rce["price"].groupby(np.asarray([f"{d:%Y-%m}" for d in rce["business_date"]])).mean() \
         .rename("rce").to_frame()
 
@@ -143,6 +163,12 @@ def run_analysis(data: Data, workers: int | None = None, fleets_mw=FLEETS_MW, it
     base = run_configs(days, base_configs(), workers, keep_reserves=True)
     reserves_by = {c: dict(zip(g["business_date"], g["reserves"])) for c, g in base.groupby("config")}
     daily = base.drop(columns=["reserves"])
+    persist_cfgs = persistence_configs()
+    fixed = {c.name: previous_day_reserves(days, reserves_by[c.name.removesuffix("_persist")]) for c in persist_cfgs}
+    persist = run_configs(days, persist_cfgs, workers, fixed_reserves=fixed)
+    scaled = persist[persist["offer_scale"] < 1]
+    a.meta["persistence_days_scaled"] = {c: int(n) for c, n in scaled.groupby("config").size().items()}
+    daily = pd.concat([daily, persist.drop(columns=["offer_scale"])], ignore_index=True)
     if sensitivity:
         daily = pd.concat([daily, run_configs(days, sensitivity_configs(), workers)], ignore_index=True)
     t["_daily"] = daily.set_index(["config", "business_date"])
@@ -151,33 +177,39 @@ def run_analysis(data: Data, workers: int | None = None, fleets_mw=FLEETS_MW, it
     t["revenue_last12"] = period_summary(daily, *last12)
     t["revenue_2025"] = period_summary(daily, date(2025, 1, 1), date(2025, 12, 31))
     t["monthly_revenue"] = monthly(daily)
+    t["revenue_spread"] = month_resample(daily[~daily["config"].str.contains("rte|deg|req|fcr30")])
 
     # 3. aFRR activation variant on the stacked schedules
     ratio = activation.activation_ratio(f["afrr_energy"], f["cap_volume"], f["sup_volume"])
-    act = []
+    cap_rev = daily.set_index(["config", "business_date"])
+    rows, act = [], []
     for e in DURATIONS:
         name = f"stacked_{e}h"
-        df = activation.activation_revenue(reserves_by[name], days, ratio, f["afrr_price"], rce,
-                                           BatteryParams(energy_mwh=e))
-        if len(df):
-            df.insert(0, "config", name)
-            act.append(df)
+        params = BatteryParams(energy_mwh=e)
+        qh = activation.activation_quarter_hours(reserves_by[name], days, ratio, f["afrr_price"], rce, params)
+        if qh.empty:
+            continue
+        first, last = qh["business_date"].min(), qh["business_date"].max()
+        limits = activation.price_limits(f["afrr_price"], first, last)
+        qh_w = activation.activation_quarter_hours(reserves_by[name], days, ratio, f["afrr_price"], rce, params,
+                                                   limits)
+        g = qh.groupby("business_date")[["margin", "margin_up", "margin_down", "energy_up_mwh",
+                                         "energy_down_mwh"]].sum()
+        g.insert(0, "config", name)
+        act.append(g.reset_index())
+        joined = cap_rev.loc[name].reindex(g.index)
+        rows.append({"config": name, "days": len(g), "first_day": first, "last_day": last,
+                     "capacity_total_per_year": joined["total"].mean() * 365,
+                     "afrr_capacity_per_year": (joined["rev_afrr_up"] + joined["rev_afrr_down"]).mean() * 365,
+                     "activation_up_per_year": g["margin_up"].mean() * 365,
+                     "activation_down_per_year": g["margin_down"].mean() * 365,
+                     "energy_up_mwh_per_year": g["energy_up_mwh"].mean() * 365,
+                     "energy_down_mwh_per_year": g["energy_down_mwh"].mean() * 365,
+                     **activation.summarise(qh, qh_w),
+                     "winsor_up_lo": limits["up"][0], "winsor_up_hi": limits["up"][1],
+                     "winsor_down_lo": limits["down"][0], "winsor_down_hi": limits["down"][1]})
     if act:
-        act = pd.concat(act, ignore_index=True)
-        t["_activation_daily"] = act.set_index(["config", "business_date"])
-        cap_rev = daily.set_index(["config", "business_date"])
-        rows = []
-        for name, g in act.groupby("config"):
-            joined = cap_rev.loc[name].reindex(g["business_date"])
-            rows.append({"config": name, "days": len(g), "first_day": g["business_date"].min(),
-                         "last_day": g["business_date"].max(),
-                         "capacity_total_per_year": joined["total"].mean() * 365,
-                         "afrr_capacity_per_year": (joined["rev_afrr_up"] + joined["rev_afrr_down"]).mean() * 365,
-                         "activation_margin_per_year": g["margin"].mean() * 365,
-                         "activation_up_per_year": g["margin_up"].mean() * 365,
-                         "activation_down_per_year": g["margin_down"].mean() * 365,
-                         "energy_up_mwh_per_year": g["energy_up_mwh"].mean() * 365,
-                         "energy_down_mwh_per_year": g["energy_down_mwh"].mean() * 365})
+        t["_activation_daily"] = pd.concat(act, ignore_index=True).set_index(["config", "business_date"])
         t["activation"] = pd.DataFrame(rows).set_index("config")
         a.meta["activation_ratio_mean"] = {"up": round(float(ratio["alpha_up"].mean()), 4),
                                            "down": round(float(ratio["alpha_down"].mean()), 4)}

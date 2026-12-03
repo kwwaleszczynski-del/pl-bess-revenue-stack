@@ -12,29 +12,38 @@ and then floods the published offer stacks with batteries to see how fast reserv
 
 ## Key results
 
-1 MW battery, perfect foresight, PLN per MW of power per year, last 12 months (23 October 2025 to 22 October 2026):
+1 MW battery, PLN per MW of power per year, last 12 months (23 October 2025 to 22 October 2026). Perfect foresight
+unless stated; "chosen a day ahead" offers the previous day's allocation, without knowing the capacity prices:
 
-| Duration | Arbitrage only | Reserves only | **Stacking** | Stacking, full year 2025 | Capacity market, 2030 auction terms |
-|---|---:|---:|---:|---:|---:|
-| 1 h | 207k | 2,202k | **2,528k** | 2,046k | + 62k |
-| 2 h | 379k | 3,172k | **3,299k** | 2,710k | + 62k |
-| 4 h | 630k | 3,415k | **3,504k** | 2,866k | + 62k |
+| Duration | Arbitrage only | Reserves only | **Stacking** | Stacking, reserves chosen a day ahead | Stacking, full year 2025 | Capacity market, 2030 auction terms |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 h | 207k | 2,202k | **2,528k** | 2,196k | 2,046k | + 62k |
+| 2 h | 379k | 3,172k | **3,299k** | 2,985k | 2,710k | + 62k |
+| 4 h | 630k | 3,415k | **3,504k** | 3,091k | 2,866k | + 62k |
 
 - **A lone battery earns almost everything from balancing capacity.** For 2 h, stacking was worth 3.30 M PLN/MW in
   the last 12 months, almost nine times arbitrage alone; 99% came from capacity payments: aFRR 60%, mFRRd 25%, FCR 9%,
   RR 5%. A 1 h battery leans on FCR (37%), which needs only 15 minutes of energy.
+- **Perfect foresight is worth about a tenth of it.** Without knowing the capacity prices in advance (offering the
+  previous day's allocation), reserves only earn 7-8% less and stacking 9-13% less: 2.99 M instead of 3.30 M for 2 h.
+- **Which year you get matters as much.** Synthetic years built from the 28 observed months put the 2 h stacking
+  result at 2.84-3.41 M (5th-95th percentile, median 3.12 M); the last 12 months sit in the upper half, 2025 below
+  the 5th percentile.
 - **But the reserve markets are a few hundred megawatts each.** On average PSE bought 192 MW of FCR per
   direction, 452 / 411 MW of aFRR up / down, 465 / 120 MW of mFRRd and 607 MW of RR per hour (hours with demand,
-  last 12 months). In every product a block of 75-425 MW of batteries halves the mean clearing price, and FCR
-  falls below a tenth of its price at 200 MW.
+  last 12 months). In every product a block of 75-425 MW of batteries halves the mean clearing price; at 200 MW
+  FCR is worth nothing, by construction, as 200 MW bidding zero is more than the 171-197 MW PSE buys.
 - **They fill up quickly.** In a fleet of identical 2 h batteries that all stack, revenue per MW falls from 3.30 M
-  to 2.00 M with 250 MW, 1.03 M with 1 GW and 0.51 M with 4 GW, where reserves bring only 0.18 M and arbitrage is
-  the main income again (arbitrage alone: 0.38 M; arbitrage prices are kept as observed).
+  to 1.80 M with 250 MW, 0.91 M with 1 GW and 0.49 M with 4 GW, where reserves bring only 0.15 M and arbitrage is
+  the main income again (arbitrage alone: 0.38 M; arbitrage prices are kept as observed). If all batteries chased
+  the same best response at once, revenue would fall below arbitrage alone from 1 GW on.
 - **The capacity market adds little for new batteries:** 62k PLN/MW/year under the 2030 auction (465.02 PLN/kW/year
   x KWD 13.39%), against 162k under the 2029 auction (KWD 61.30%).
-- **aFRR activation energy** priced ex post with pro-rata activation adds about 252k PLN/MW/year (+8%) for 2 h.
-- **These are upper bounds** (perfect foresight, a price-taker until the saturation model, rules simplified). They
-  describe what the market paid, not what a project will earn. Not investment advice.
+- **aFRR activation energy** priced ex post with pro-rata activation adds about 254k PLN/MW/year (+8%) for 2 h, but
+  30% of that comes from 0.1% of the quarter-hours; with the activation prices winsorised it is 153k (+5%).
+- **These are upper bounds** (perfect foresight or a naive forecast that is always accepted, a price-taker until
+  the saturation model, rules simplified). They describe what the market paid, not what a project will earn. Not
+  investment advice.
 
 ![revenue by strategy and duration](docs/img/revenue_stack.png)
 
@@ -62,7 +71,7 @@ All inputs are public reports of the Polish transmission system operator PSE, re
 | `cmbp-tp` | `fcr_g`, `fcr_d`, `afrr_g`, `afrr_d`, `mfrrd_g`, `mfrrd_d`, `rr_g` | CMBP, price of balancing capacity bought in the basic (day-ahead) procurement, PLN per MW per hour (`zł/MW-h`) | hourly |
 | `mbp-tp` | same | balancing capacity bought in the basic procurement, MW | hourly |
 | `cmbu-tu` / `mbu-tu` | same without RR | price and MW of balancing capacity bought in the **supplementary** procurement (capacity, not activations); the MW are used for market depth and the aFRR activation ratio | 15 min |
-| `popmb-rmb` | `reserve_type`, `pom`, `com` | anonymous portfolio offers for balancing capacity in the basic procurement: MW and offer price | hourly, ~6,000 rows per day |
+| `popmb-rmb` | `reserve_type`, `pom`, `com` | portfolio offers for balancing capacity in the basic procurement ("Oferty portfolio na moce bilansujące"), published after PSE's final verification: every verified offer, not only the winning ones, anonymous; MW and offer price | hourly, ~6,000 rows per day |
 | `eb-rozl` | `eb_afrrg`, `eb_afrrd` | balancing energy from aFRR activated on the European aFRR platform, MWh per 15 min | 15 min, published from 11 July 2025 |
 | `crb-rozl` | `ceb_sr_afrrg_cost`, `ceb_sr_afrrd_cost` | average balancing energy price of aFRR activations up / down, PLN/MWh | 15 min, settlement data published with a delay |
 
@@ -138,10 +147,10 @@ $`\uparrow`$, $`\downarrow`$ the upward and downward products:
 
 ```math
 \begin{aligned}
-& s_t = s_{t-1} + \eta \, \Delta t \, c_t - \Delta t \, d_t / \eta , \qquad s_{\min} \le s_t \le s_{\max} , \qquad s_T = s_0 \
-& 0 \le c_t \le P \, u_t , \qquad 0 \le d_t \le P \, (1 - u_t) , \qquad u_t \in \{0, 1\} \
-& d_t - c_t + \sum_{k \in \uparrow} r_{h(t),k} \le P , \qquad c_t - d_t + \sum_{k \in \downarrow} r_{h(t),k} \le P \
-& s - \sum_{k \in \uparrow} T_k \, r_{h(t),k} / \eta \ \ge\ s_{\min} , \qquad s + \sum_{k \in \downarrow} T_k \, r_{h(t),k} \, \eta \ \le\ s_{\max} \qquad \text{for } s \in \{s_{t-1}, s_t\} \
+& s_t = s_{t-1} + \eta \, \Delta t \, c_t - \Delta t \, d_t / \eta , \qquad s_{\min} \le s_t \le s_{\max} , \qquad s_T = s_0 \\
+& 0 \le c_t \le P \, u_t , \qquad 0 \le d_t \le P \, (1 - u_t) , \qquad u_t \in \{0, 1\} \\
+& d_t - c_t + \sum_{k \in \uparrow} r_{h(t),k} \le P , \qquad c_t - d_t + \sum_{k \in \downarrow} r_{h(t),k} \le P \\
+& s - \sum_{k \in \uparrow} T_k \, r_{h(t),k} / \eta \ \ge\ s_{\min} , \qquad s + \sum_{k \in \downarrow} T_k \, r_{h(t),k} \, \eta \ \le\ s_{\max} \qquad \text{for } s \in \{s_{t-1}, s_t\} \\
 & \sum_t \Delta t \, d_t \le N \, (s_{\max} - s_{\min})
 \end{aligned}
 ```
@@ -157,10 +166,24 @@ bought in an hour cannot be sold.
 and *stacking* (everything at once). Stacking contains both other strategies as special cases, so it can never earn
 less on any day; the tests check this.
 
-**Perfect foresight.** Each day is solved knowing all prices of that day. In reality the basic capacity
-procurement closes on the morning before delivery, before the day-ahead auction, so a battery must decide its
-reserve offers without knowing the energy prices, and the offers themselves set prices. The results are therefore
-**upper bounds** for a small price-taking battery with these prices and these rules.
+**Perfect foresight.** Each day is solved knowing all prices of that day: the energy prices and also the capacity
+clearing prices, so the optimiser picks, hour by hour, the product that pays most. In reality the basic capacity
+procurement is settled on the morning before delivery (results published at about 9:00-10:00 on D-1), before the
+day-ahead auction, so a battery must decide its reserve offers without knowing any of these prices, and the offers
+themselves set prices. The results are therefore **upper bounds** for a small price-taking battery with these
+prices and rules.
+
+**Baseline without foresight of the capacity prices.** The battery offers, in every product and hour, the MW of its
+perfect-foresight allocation of the previous day at the same local hour (a persistence forecast of all prices). An
+offer is paid the day's clearing price; an offer in a product that PSE does not buy in that hour earns nothing. The
+arbitrage schedule is then optimised around the fixed reserves on the day's energy prices (they are known after the
+day-ahead auction, which closes after the capacity procurement; as in the arbitrage-only case this is still
+foresight of the auction result). The previous day's allocation is feasible with the previous day's schedule, so
+the baseline can never beat perfect foresight; on the days after a daylight-saving change, where the local hours do
+not match, the offered MW are scaled down if no schedule would exist otherwise. The baseline assumes every offer is
+accepted, which holds for a small battery bidding zero in a pay-as-cleared market; a battery bidding its
+opportunity cost would be rejected in some hours, and from 1 December 2026 the competition criterion of the WDB can
+cut the demand in the basic procurement.
 
 **Variant: aFRR activation energy.** Capacity payments are only part of aFRR income: activated energy is paid
 too. Since the connection of Poland to the European aFRR platform, PSE publishes the activated aFRR energy and its
@@ -184,7 +207,7 @@ pushes the rest up: with demand $`D_{h,k}`$, offers $`i`$ with price $`c_i`$ and
 ```math
 \pi_{h,k}(V) =
 \begin{cases}
-0 & V \ge D_{h,k} \
+0 & V \ge D_{h,k} \\
 \min \{ c_i : Q_i \ge D_{h,k} - V \} & \text{otherwise}
 \end{cases}
 ```
@@ -193,10 +216,16 @@ and when $`V > D_{h,k}`$ every battery is accepted pro rata. Two views use this:
 
 1. *One product at a time:* the mean price over the last 12 months as a function of $`V`$, which shows the MW at
    which each market is full.
-2. *A fleet of stacking batteries:* $`F`$ MW of identical 2 h batteries each run the daily optimiser. The fleet's
-   offers ($`F`$ times the schedule of one battery) set new prices, every battery can be accepted for at most
-   $`D_{h,k} / F`$, the batteries re-optimise, and the loop is repeated eight times with damping (new schedule = half
-   old + half new).
+2. *A fleet of stacking batteries:* $`F`$ MW of identical 2 h batteries. The fleet offers $`F`$ times $`\bar r`$,
+   the running average of the batteries' best responses so far (fictitious play; the first best response replaces
+   the lone battery's schedule). Every iteration (1) clears these offers against the offer stacks and **settles the
+   averaged schedule at the prices its own offers set**, with pro-rata acceptance when the fleet offers more than
+   PSE buys; (2) re-optimises one battery at those prices, with at most $`D_{h,k} / F`$ MW accepted per product and
+   hour: the gain over (1) is the **regret**, what a single battery could still earn by deviating, zero in an
+   equilibrium; (3) settles, as a lower bound, the case in which every battery switches to that best response at
+   once ($`F`$ times the new schedule, cleared ex post): identical price-takers then flood the same products; (4)
+   moves $`\bar r`$ to the average of all best responses (weight $`1/n`$ in iteration $`n`$). Twelve iterations; the
+   table reports the mean of the last four and their range.
 
 Assumptions of the saturation model: demand stays as bought in the last 12 months; the existing offers do not
 change (nobody leaves or reprices); products clear one by one (PSE clears them jointly, with substitution between
@@ -216,9 +245,10 @@ stress events, which the dispatch does not model.
 
 ## Results
 
-Snapshot of 22 October 2026: PSE data from 14 June 2024 to 22 October 2026 (861 delivery days), all tables in
-[`results/`](results/). Revenues are PLN per MW of battery power per year; "last 12 months" is 23 October 2025 to
-22 October 2026.
+Snapshot of 22 October 2026: PSE data from 14 June 2024 to 22 October 2026 (861 delivery days; downloaded again on
+3 December 2026, when PSE had revised 94 quarter-hour values of the September and October 2026 aFRR settlement data, which
+only the activation variant uses), all tables in [`results/`](results/). Revenues are PLN per MW of battery power per
+year; "last 12 months" is 23 October 2025 to 22 October 2026.
 
 ### 1. The reserve market
 
@@ -232,9 +262,11 @@ Snapshot of 22 October 2026: PSE data from 14 June 2024 to 22 October 2026 (861 
 Balancing capacity is expensive in Poland. An aFRR up megawatt cost 162 PLN per hour on average in 2025, about
 37% of the average day-ahead price of a megawatt-hour, and PSE spent **2.6 billion PLN** on the basic capacity
 procurement in 2025 (sum of price x MW over all products and hours; the supplementary procurement comes on top).
-Prices did **not** fall over the 28 months: the log-linear trend of monthly means is between -16% and +8% a year
-for all products except mFRRd down (-29%), and aFRR up had its highest monthly means since June 2024 in
-September and October 2026 (294 and 299 PLN/MW/h).
+Prices did **not** fall over the 27 complete months (July 2024 to September 2026; the half June 2024 and the running
+October 2026 are left out): the log-linear trends of the monthly means run from -23% a year (mFRRd down) to +15%
+(mFRRd up), and none of the seven 95% intervals excludes zero (mFRRd down -23% [-41%, +2%]; monthly prices are
+autocorrelated, so the intervals are if anything too narrow). aFRR up had its highest monthly means since June 2024
+in September and October 2026 (294 and 299 PLN/MW/h).
 
 ![capacity prices](docs/img/reserve_prices.png)
 
@@ -272,8 +304,16 @@ about 420 MW to 600-890 MW, so new supply is arriving, but it has not pushed pri
 | **Stacking, 1 h** | **2,528k** | 2,676k | 2,046k | 2,695k | 0.57 |
 | **Stacking, 2 h** | **3,299k** | 3,582k | 2,710k | 3,497k | 0.19 |
 | **Stacking, 4 h** | **3,504k** | 3,791k | 2,866k | 3,712k | 0.43 |
+| *Reserves chosen a day ahead:* | | | | | |
+| Reserves only, 1 h | 2,048k | 2,113k | 1,694k | 2,185k | 0 |
+| Reserves only, 2 h | 2,935k | 3,104k | 2,411k | 3,129k | 0 |
+| Reserves only, 4 h | 3,151k | 3,317k | 2,603k | 3,360k | 0 |
+| Stacking, 1 h | 2,196k | 2,187k | 1,754k | 2,375k | 0.57 |
+| Stacking, 2 h | 2,985k | 3,111k | 2,464k | 3,190k | 0.19 |
+| Stacking, 4 h | 3,091k | 3,266k | 2,555k | 3,299k | 0.43 |
 
-\* Partial years as full-year equivalent (sum / days x 365); seasons missing from a partial year bias it.
+\* Partial years as full-year equivalent (sum / days x 365); seasons missing from a partial year bias it. The
+day-ahead baseline starts on 15 June 2024 (the first day has no previous day).
 
 Where the stacked revenue comes from (share of the total, last 12 months):
 
@@ -293,6 +333,29 @@ Where the stacked revenue comes from (share of the total, last 12 months):
 - **Duration matters less than for arbitrage.** From 1 h to 4 h the stacked revenue rises by 39% (arbitrage +204%).
   A 1 h battery earns more than a third from FCR, which needs only 15 minutes of energy per MW; longer batteries
   move into aFRR and mFRRd, where one hour per MW and direction is assumed.
+- **Without foresight the product choice costs 7-13%.** Perfect foresight picks, every hour, the product that pays
+  most. Offering the previous day's allocation instead loses 7.0% (1 h), 7.5% (2 h) and 7.7% (4 h) of the
+  reserves-only revenue and 13.1%, 9.5% and 11.8% of the stacked revenue in the last 12 months (8-14% over the whole
+  period). A stacked allocation is tuned to its own day's state of charge and arbitrage, so it travels worse: for
+  4 h, stacking with yesterday's allocation (3,091k) earns less than reserves only with yesterday's allocation
+  (3,151k). A better forecast than persistence would recover part of the gap; rejected offers would widen it.
+
+**How much the year matters.** Every month with at least 20 days is one observation of its calendar month (two or
+three each, 28 in all); a synthetic year takes one observation of each calendar month, valued at its revenue per day,
+and all 20,736 combinations are counted. PLN per MW per year:
+
+| Strategy and duration | 5th percentile | Median | 95th percentile | Last 12 months | 2025 |
+|---|---:|---:|---:|---:|---:|
+| Arbitrage only, 2 h | 328k | 353k | 379k | 379k | 308k |
+| Reserves only, 2 h | 2,729k | 3,007k | 3,294k | 3,172k | 2,598k |
+| Stacking, 1 h | 2,159k | 2,378k | 2,603k | 2,528k | 2,046k |
+| Stacking, 2 h | 2,841k | 3,123k | 3,414k | 3,299k | 2,710k |
+| Stacking, 4 h | 3,009k | 3,305k | 3,611k | 3,504k | 2,866k |
+| Stacking, 2 h, reserves chosen a day ahead | 2,573k | 2,831k | 3,092k | 2,985k | 2,464k |
+
+The last 12 months lie in the upper half of the range, 2025 below its 5th percentile: 2025 had the lowest capacity
+prices of the period. With 28 months the range describes how much the months that happened differ, not the
+uncertainty of future years (fuel prices, the fleet and PSE's reserve dimensioning all change).
 
 ![revenue by month](docs/img/monthly_stack.png)
 
@@ -319,19 +382,24 @@ battery under the one-hour rule), while 30 minutes for FCR costs 1%.
 
 ### 3. Variant: aFRR activation energy
 
-| 2 h battery, stacking, 11 Jul 2025 - 20 Oct 2026 (467 days) | PLN/MW/year |
+| 2 h battery, stacking, 11 Jul 2025 - 22 Oct 2026 (469 days) | PLN/MW/year |
 |---|---:|
-| Capacity payments, all products | 3,102k |
-| of which aFRR capacity | 1,838k |
-| aFRR activation margin, up | 65k |
+| Capacity payments, all products | 3,099k |
+| of which aFRR capacity | 1,837k |
+| aFRR activation margin, up | 66k |
 | aFRR activation margin, down | 187k |
-| **Activation margin, total** | **252k (+8%)** |
+| **Activation margin, total** | **254k (+8%)** |
+| Activation margin, activation prices winsorised at their 1st and 99th percentiles | 153k (+5%) |
 
 On average 11% of the bought aFRR capacity was activated upwards and 12% downwards per quarter-hour (energy
 activated on the European platform / (MW bought x 0.25 h)). With pro-rata activation the 2 h battery would deliver
-about 555 MWh up and absorb 690 MWh down a year, and earn 252k PLN/MW/year on the energy, mostly from downward
-activations at prices below the day-ahead price. The margin is 86k for 1 h and 281k for 4 h. Real activation
-depends on the battery's own energy bids, so this is a scale, not an estimate.
+about 561 MWh up and absorb 688 MWh down a year, and earn 254k PLN/MW/year on the energy, mostly from downward
+activations at prices below the day-ahead price. The platform prices have extreme quarter-hours (aFRR down as low as
+-45,862 PLN/MWh, aFRR up as high as 63,505 PLN/MWh): 30% of the margin comes from the best 0.1% of quarter-hours.
+With both activation prices winsorised at their 1st and 99th percentiles (aFRR up 56 to 1,708, aFRR down -623 to
+881 PLN/MWh) the margin is 153k. Month by month it ranged from 67k to 635k PLN/MW/year (median 215k, 16 months). The
+margin is 87k for 1 h and 283k for 4 h (winsorised 41k and 177k). Real activation depends on the battery's own energy
+bids, so this is a scale, not an estimate.
 
 ### 4. How many batteries fit?
 
@@ -349,7 +417,9 @@ the product falls to half and to a tenth:
 | mFRRd down | 120 | 47-200 | 77% | 75 | 75 | 200 |
 | RR up | 607 | 139-1,123 | 99% | 99 | 425 | 900 |
 
-Together the upward products buy about 1.7 GW and the downward ones about 0.7 GW per hour. One battery MW can be
+For FCR the last column follows from the construction: 200 MW bidding zero is more than the 171-197 MW PSE buys,
+so the battery block takes the whole demand and sets the price to zero. Together the upward products buy about
+1.7 GW and the downward ones about 0.7 GW per hour. One battery MW can be
 sold upwards and downwards at the same time, so 0.7-1.7 GW of batteries could in principle take over all of it, but
 prices collapse long before: a few hundred MW halve every product. Cutting the published offer stacks at the MW
 bought reproduces the published clearing price within 0.01 PLN in every hour for FCR, aFRR and mFRRd and in
@@ -357,30 +427,35 @@ bought reproduces the published clearing price within 0.01 PLN in every hour for
 
 ![saturation](docs/img/saturation.png)
 
-**A fleet of stacking batteries** (identical 2 h batteries, PLN per MW per year, last 12 months):
+**A fleet of stacking batteries** (identical 2 h batteries, PLN per MW per year, last 12 months; "settled": the
+fleet's averaged offers paid the prices they set; "gain of a deviating battery": what one battery could still earn
+by re-optimising at those prices; "all switch at once": every battery jumps to that best response together):
 
-| Fleet | Stacking revenue | of which reserves | Arbitrage net | Change vs. a lone battery | Cycles per day |
-|---|---:|---:|---:|---:|---:|
-| one price-taker | 3,299k | 3,275k | 24k | | 0.19 |
-| 250 MW | 1,997k | 1,950k | 47k | -39% | 0.22 |
-| 500 MW | 1,514k | 1,423k | 91k | -54% | 0.34 |
-| 1,000 MW | 1,026k | 835k | 192k | -69% | 0.62 |
-| 2,000 MW | 662k | 388k | 274k | -80% | 0.98 |
-| 4,000 MW | 510k | 178k | 332k | -85% | 1.23 |
-| *arbitrage only* | *379k* | | *379k* | | *1.35* |
+| Fleet | Revenue, settled | Last four iterations | of which reserves | Arbitrage net | Change vs. a lone battery | Gain of a deviating battery | All switch at once | Cycles per day |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| one price-taker | 3,299k | | 3,275k | 24k | | | | 0.19 |
+| 250 MW | 1,795k | 1,791k-1,800k | 1,747k | 48k | -46% | 99k | 1,365k-1,380k | 0.22 |
+| 500 MW | 1,308k | 1,299k-1,313k | 1,215k | 93k | -60% | 122k | 667k-687k | 0.34 |
+| 1,000 MW | 905k | 896k-920k | 715k | 191k | -73% | 74k | 350k-361k | 0.63 |
+| 2,000 MW | 611k | 602k-626k | 338k | 272k | -81% | 47k | 305k-310k | 0.97 |
+| 4,000 MW | 486k | 478k-495k | 154k | 332k | -85% | 22k | 337k-340k | 1.23 |
+| *arbitrage only* | *379k* | | | *379k* | | | | |
 
-The first few hundred megawatts take most of the value. 250 MW of batteries already cut the stacking revenue per MW
-by 39%, 1 GW (about what PSE expected to be connected in 2026) by 69%. With 4 GW the mean clearing prices of the
-upward products fall from 99-196 to 31-47 PLN/MW/h, the reserve income per MW is 5% of what a lone battery would
-earn, and the fleet goes back to arbitrage (1.23 cycles a day): 510k per MW, still 35% more than arbitrage alone.
-Arbitrage prices are kept as observed; gigawatts of batteries would also compress the day-ahead spreads, so the
-large-fleet numbers are optimistic.
+The first few hundred megawatts take most of the value. 250 MW of batteries cut the stacking revenue per MW by 46%,
+1 GW (about what PSE expected to be connected in 2026) by 73%. With 4 GW the mean clearing prices of the upward
+products fall from 99-196 to 30-49 PLN/MW/h, the reserve income per MW is 5% of what a lone battery earns, and the
+fleet goes back to arbitrage (1.23 cycles a day): 486k per MW, 28% more than arbitrage alone. Arbitrage prices are
+kept as observed; gigawatts of batteries would also compress the day-ahead spreads, so the large-fleet numbers are
+optimistic.
 
-Each fleet size ran eight damped iterations; the revenue per MW of the last two iterations differs by less than 3%,
-while the hourly schedules keep moving between equivalent solutions (when several products pay about the same, the
-allocation of a battery's MW is not unique). The convergence log is in
-[`results/fleet_convergence.csv`](results/fleet_convergence.csv).
-
+How the fleet is settled matters. If every battery switches to the same best response at once, identical
+price-takers flood the same products and crash their prices: revenue falls to 1,365k-1,380k at 250 MW and below
+arbitrage alone from 1 GW on, a herding outcome that no battery would choose, so it is a lower bound rather than a
+forecast. The averaged offers are closer to an equilibrium: after twelve iterations a single battery could still
+gain 5-9% by deviating, and the settled revenue moves by up to 4% over the last four iterations, so the table is
+near, not at, an equilibrium. (An earlier version of this model paid each battery's new best response at the prices
+of the averaged offers, i.e. prices set by offers it did not make; it gave 2.00 M, 1.51 M, 1.03 M, 0.66 M and 0.51
+M for 250 MW to 4 GW.) The convergence log is in [`results/fleet_convergence.csv`](results/fleet_convergence.csv).
 
 ### 5. Capacity market layer
 
@@ -417,9 +492,11 @@ announcements of final results by the President of URE,
 
 ## Limitations
 
-- **Perfect foresight, price-taker.** Each day is optimised with all prices known; the battery's own offers do not
-  move prices (except in the saturation model). Capacity offers are submitted before the day-ahead auction, so
-  real revenues are lower.
+- **Perfect foresight, price-taker.** Each day is optimised with all prices known, including which product pays
+  most in each hour; the battery's own offers do not move prices (except in the saturation model). The
+  persistence baseline removes the foresight of the capacity prices but not of the day-ahead prices, assumes every
+  offer is accepted and uses a naive forecast; a real operator's forecast would be better than persistence, its
+  bids would sometimes be rejected.
 - **Activation energy ignored in the state of charge.** The optimiser keeps energy available for activations but
   does not simulate them; the activation variant prices aFRR energy ex post with pro-rata activation, while a real
   battery is activated according to its energy bids (merit order on the European platform).
@@ -447,9 +524,9 @@ in [Data](#data)). They are used under the PSE conditions for re-using public se
 attribution:
 
 > Information obtained from www.pse.pl (PSE S.A. reports `rce-pln`, `csdac-pln`, `cmbp-tp`, `mbp-tp`, `cmbu-tu`,
-> `mbu-tu`, `popmb-rmb`, `eb-rozl`, `crb-rozl`), state as of 22 October 2026. The information has been processed
-> in whole or in part: aggregated to monthly and annual statistics, combined across reports and used in
-> optimisation and market models. It is not an official PSE publication.
+> `mbu-tu`, `popmb-rmb`, `eb-rozl`, `crb-rozl`), state as of 3 December 2026 (business dates to 22 October 2026).
+> The information has been processed in whole or in part: aggregated to monthly and annual statistics, combined
+> across reports and used in optimisation and market models. It is not an official PSE publication.
 
 The repository contains no raw PSE data, only derived statistics in `results/` and `docs/`.
 
@@ -480,7 +557,7 @@ python -m venv .venv
 
 python -m bess_stack fetch                            # download the PSE series into data/ (~26 MB; the offers take ~45 min)
 python -m bess_stack report                           # results/, docs/img/ and docs/index.html (~30 min on 12 cores)
-python -m bess_stack report --offline --today 2026-10-22    # rebuild from the cache
+python -m bess_stack report --offline --today 2026-12-03 --end 2026-10-22    # rebuild this snapshot
 python -m bess_stack report --quick                   # no sensitivity runs, fleets 0 and 1,000 MW only
 pytest -q                                             # synthetic data, no network
 ```

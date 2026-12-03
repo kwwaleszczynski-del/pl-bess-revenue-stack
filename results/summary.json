@@ -7,27 +7,30 @@
     "2025-10-23",
     "2026-10-22"
   ],
+  "persistence_days_scaled": {
+    "stacked_2h_persist": 1
+  },
   "activation_ratio_mean": {
-    "up": 0.1133,
-    "down": 0.119
+    "up": 0.1139,
+    "down": 0.1185
   },
   "saturation_window": [
     "2025-10-23",
     "2026-10-22"
   ],
-  "generated_utc": "2026-10-22 08:56",
-  "data_downloaded": "22 October 2026",
+  "generated_utc": "2026-12-03 14:21",
+  "data_downloaded": "3 December 2026",
   "days": 861,
   "status": {
     "rce": "last interval 2026-10-22 21:45 UTC",
     "sdac": "last interval 2026-10-22 21:45 UTC",
-    "cap_price": "last interval 2026-10-23 21:00 UTC",
-    "cap_volume": "last interval 2026-10-23 21:00 UTC",
-    "sup_price": "last interval 2026-10-22 07:15 UTC",
-    "sup_volume": "last interval 2026-10-22 07:15 UTC",
-    "afrr_energy": "last interval 2026-10-20 21:45 UTC, missing 2024-06,2024-07,2024-08,2024-09,2024-10,2024-11,2024-12,2025-01,2025-02,2025-03,2025-04,2025-05,2025-06",
-    "afrr_price": "last interval 2026-10-20 21:45 UTC",
-    "offers": "last interval 2026-10-23 21:00 UTC"
+    "cap_price": "last interval 2026-10-22 21:00 UTC",
+    "cap_volume": "last interval 2026-10-22 21:00 UTC",
+    "sup_price": "last interval 2026-10-22 21:45 UTC",
+    "sup_volume": "last interval 2026-10-22 21:45 UTC",
+    "afrr_energy": "last interval 2026-10-22 21:45 UTC",
+    "afrr_price": "last interval 2026-10-22 21:45 UTC",
+    "offers": "last interval 2026-10-22 21:00 UTC"
   },
   "revenue_last12": {
     "arbitrage_1h": {
@@ -50,30 +53,60 @@
       "arbitrage": 0.0,
       "reserves": 2201931.0
     },
+    "reserves_1h_persist": {
+      "total": 2047983.0,
+      "arbitrage": 0.0,
+      "reserves": 2047983.0
+    },
     "reserves_2h": {
       "total": 3171714.0,
       "arbitrage": 0.0,
       "reserves": 3171714.0
+    },
+    "reserves_2h_persist": {
+      "total": 2934710.0,
+      "arbitrage": 0.0,
+      "reserves": 2934710.0
     },
     "reserves_4h": {
       "total": 3414606.0,
       "arbitrage": 0.0,
       "reserves": 3414606.0
     },
+    "reserves_4h_persist": {
+      "total": 3150786.0,
+      "arbitrage": 0.0,
+      "reserves": 3150786.0
+    },
     "stacked_1h": {
       "total": 2527533.0,
       "arbitrage": 20855.0,
       "reserves": 2512262.0
+    },
+    "stacked_1h_persist": {
+      "total": 2195824.0,
+      "arbitrage": 10202.0,
+      "reserves": 2191193.0
     },
     "stacked_2h": {
       "total": 3298527.0,
       "arbitrage": 27603.0,
       "reserves": 3274582.0
     },
+    "stacked_2h_persist": {
+      "total": 2985039.0,
+      "arbitrage": 15157.0,
+      "reserves": 2973534.0
+    },
     "stacked_4h": {
       "total": 3504218.0,
       "arbitrage": 87353.0,
       "reserves": 3433762.0
+    },
+    "stacked_4h_persist": {
+      "total": 3091078.0,
+      "arbitrage": 35692.0,
+      "reserves": 3072281.0
     }
   },
   "revenue_2025": {
@@ -97,30 +130,60 @@
       "arbitrage": 0.0,
       "reserves": 1819110.0
     },
+    "reserves_1h_persist": {
+      "total": 1693595.0,
+      "arbitrage": 0.0,
+      "reserves": 1693595.0
+    },
     "reserves_2h": {
       "total": 2597909.0,
       "arbitrage": 0.0,
       "reserves": 2597909.0
+    },
+    "reserves_2h_persist": {
+      "total": 2410638.0,
+      "arbitrage": 0.0,
+      "reserves": 2410638.0
     },
     "reserves_4h": {
       "total": 2810848.0,
       "arbitrage": 0.0,
       "reserves": 2810848.0
     },
+    "reserves_4h_persist": {
+      "total": 2603483.0,
+      "arbitrage": 0.0,
+      "reserves": 2603483.0
+    },
     "stacked_1h": {
       "total": 2045896.0,
       "arbitrage": 9866.0,
       "reserves": 2043248.0
+    },
+    "stacked_1h_persist": {
+      "total": 1753502.0,
+      "arbitrage": 26.0,
+      "reserves": 1760709.0
     },
     "stacked_2h": {
       "total": 2710486.0,
       "arbitrage": 10560.0,
       "reserves": 2703459.0
     },
+    "stacked_2h_persist": {
+      "total": 2464199.0,
+      "arbitrage": 3163.0,
+      "reserves": 2464573.0
+    },
     "stacked_4h": {
       "total": 2865801.0,
       "arbitrage": -24267.0,
       "reserves": 2904213.0
+    },
+    "stacked_4h_persist": {
+      "total": 2554585.0,
+      "arbitrage": -58827.0,
+      "reserves": 2627532.0
     }
   },
   "market_room_mw": {
@@ -133,12 +196,113 @@
     "rr_up": 607.0
   },
   "fleet_total_pln_mw_year": {
-    "0": 3298527.0,
-    "250": 1997335.0,
-    "500": 1514044.0,
-    "1000": 1026250.0,
-    "2000": 661939.0,
-    "4000": 509681.0
+    "0": [
+      3298527.0,
+      3298527.0,
+      3298527.0
+    ],
+    "250": [
+      1795356.0,
+      1791058.0,
+      1800327.0
+    ],
+    "500": [
+      1308446.0,
+      1298566.0,
+      1312564.0
+    ],
+    "1000": [
+      905481.0,
+      896311.0,
+      919589.0
+    ],
+    "2000": [
+      610703.0,
+      602191.0,
+      625780.0
+    ],
+    "4000": [
+      485502.0,
+      478447.0,
+      495330.0
+    ]
+  },
+  "revenue_spread_pln_mw_year": {
+    "arbitrage_1h": {
+      "p05": 178287.0,
+      "p50": 191803.0,
+      "p95": 205797.0
+    },
+    "arbitrage_2h": {
+      "p05": 327570.0,
+      "p50": 352936.0,
+      "p95": 379185.0
+    },
+    "arbitrage_4h": {
+      "p05": 536579.0,
+      "p50": 582042.0,
+      "p95": 628117.0
+    },
+    "reserves_1h": {
+      "p05": 1926413.0,
+      "p50": 2095518.0,
+      "p95": 2268199.0
+    },
+    "reserves_1h_persist": {
+      "p05": 1787772.0,
+      "p50": 1941834.0,
+      "p95": 2096498.0
+    },
+    "reserves_2h": {
+      "p05": 2729243.0,
+      "p50": 3007055.0,
+      "p95": 3293923.0
+    },
+    "reserves_2h_persist": {
+      "p05": 2525811.0,
+      "p50": 2782872.0,
+      "p95": 3044016.0
+    },
+    "reserves_4h": {
+      "p05": 2943351.0,
+      "p50": 3237310.0,
+      "p95": 3542264.0
+    },
+    "reserves_4h_persist": {
+      "p05": 2717558.0,
+      "p50": 2991141.0,
+      "p95": 3269762.0
+    },
+    "stacked_1h": {
+      "p05": 2159397.0,
+      "p50": 2377952.0,
+      "p95": 2602529.0
+    },
+    "stacked_1h_persist": {
+      "p05": 1859380.0,
+      "p50": 2052485.0,
+      "p95": 2247255.0
+    },
+    "stacked_2h": {
+      "p05": 2841321.0,
+      "p50": 3122704.0,
+      "p95": 3414247.0
+    },
+    "stacked_2h_persist": {
+      "p05": 2573311.0,
+      "p50": 2830714.0,
+      "p95": 3092418.0
+    },
+    "stacked_4h": {
+      "p05": 3009134.0,
+      "p50": 3305350.0,
+      "p95": 3611163.0
+    },
+    "stacked_4h_persist": {
+      "p05": 2669745.0,
+      "p50": 2938336.0,
+      "p95": 3211680.0
+    }
   },
   "capacity_market_pln_mw_year": {
     "2029": 162384.0,

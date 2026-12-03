@@ -17,8 +17,13 @@ Assumptions:
     margin_up   = E_up   (p_up - p_DA / RTE - deg)
     margin_down = E_down (p_DA RTE - p_down - deg RTE)
 
+The platform prices have extreme quarter-hours (aFRR down below -18,000 PLN/MWh), so ``summarise`` also reports the
+margin with both activation prices winsorised at their 1st and 99th percentiles, the share of the margin earned in
+the top 0.1% of quarter-hours and the spread of the monthly results.
+
 Usage:
     act = activation_ratio(afrr_energy, cap_volume, sup_volume)
+    qh = activation_quarter_hours(reserves_by_day, days, act, afrr_price, energy, params)
     daily = activation_revenue(reserves_by_day, days, act, afrr_price, energy, params)
 """
 from __future__ import annotations
@@ -46,15 +51,17 @@ def activation_ratio(afrr_energy: pd.DataFrame, cap_volume: pd.DataFrame, sup_vo
     return out.dropna(subset=["alpha_up", "alpha_down"], how="all")
 
 
-def activation_revenue(reserves_by_day: dict, days: list[Day], ratio: pd.DataFrame, afrr_price: pd.DataFrame,
-                       energy: pd.DataFrame, params: BatteryParams) -> pd.DataFrame:
-    """Daily activated energy and margin for the hourly aFRR schedules in ``reserves_by_day`` (business date ->
-    hours x PRODUCTS array). Days without platform data are skipped."""
+def activation_quarter_hours(reserves_by_day: dict, days: list[Day], ratio: pd.DataFrame, afrr_price: pd.DataFrame,
+                             energy: pd.DataFrame, params: BatteryParams,
+                             price_limits: dict | None = None) -> pd.DataFrame:
+    """Per quarter-hour: activated energy up / down (MWh), the prices and the margin of the hourly aFRR schedules in
+    ``reserves_by_day`` (business date -> hours x PRODUCTS array). Days without platform data are skipped.
+    ``price_limits`` ({"up": (lo, hi), "down": (lo, hi)}) clips the activation prices (winsorisation)."""
     j_up, j_dn = PRODUCTS.index("afrr_up"), PRODUCTS.index("afrr_down")
     rte, deg = params.round_trip_efficiency, params.degradation_cost
     a = ratio.reindex(energy.index)
     pr = afrr_price.reindex(energy.index)
-    rows = []
+    frames = []
     for d in days:
         if d.business_date not in reserves_by_day:
             continue
@@ -67,12 +74,53 @@ def activation_revenue(reserves_by_day: dict, days: list[Day], ratio: pd.DataFra
         r_up, r_dn = r[d.hour_of, j_up], r[d.hour_of, j_dn]
         p_da = energy.loc[idx, "price"].to_numpy()
         p_up, p_dn = pr.loc[idx, "afrr_up_price"].to_numpy(), pr.loc[idx, "afrr_down_price"].to_numpy()
+        if price_limits:
+            p_up, p_dn = np.clip(p_up, *price_limits["up"]), np.clip(p_dn, *price_limits["down"])
         e_up = np.where(np.isfinite(au) & np.isfinite(p_up), np.nan_to_num(au) * r_up * DT, 0.0)
         e_dn = np.where(np.isfinite(ad) & np.isfinite(p_dn), np.nan_to_num(ad) * r_dn * DT, 0.0)
-        m_up = e_up * (np.nan_to_num(p_up) - p_da / rte - deg)
-        m_dn = e_dn * (p_da * rte - np.nan_to_num(p_dn) - deg * rte)
-        rows.append({"business_date": d.business_date, "energy_up_mwh": e_up.sum(), "energy_down_mwh": e_dn.sum(),
-                     "margin_up": m_up.sum(), "margin_down": m_dn.sum(), "margin": m_up.sum() + m_dn.sum(),
-                     "paid_up": float((e_up * np.nan_to_num(p_up)).sum()),
-                     "paid_down": float((e_dn * np.nan_to_num(p_dn)).sum())})
-    return pd.DataFrame(rows)
+        frames.append(pd.DataFrame({
+            "business_date": d.business_date, "energy_up_mwh": e_up, "energy_down_mwh": e_dn,
+            "price_up": p_up, "price_down": p_dn, "price_da": p_da,
+            "margin_up": e_up * (np.nan_to_num(p_up) - p_da / rte - deg),
+            "margin_down": e_dn * (p_da * rte - np.nan_to_num(p_dn) - deg * rte),
+            "paid_up": e_up * np.nan_to_num(p_up), "paid_down": e_dn * np.nan_to_num(p_dn)}, index=idx))
+    if not frames:
+        return pd.DataFrame(columns=["business_date", "energy_up_mwh", "energy_down_mwh", "price_up", "price_down",
+                                     "price_da", "margin_up", "margin_down", "paid_up", "paid_down", "margin"])
+    out = pd.concat(frames)
+    out["margin"] = out["margin_up"] + out["margin_down"]
+    return out
+
+
+def activation_revenue(reserves_by_day: dict, days: list[Day], ratio: pd.DataFrame, afrr_price: pd.DataFrame,
+                       energy: pd.DataFrame, params: BatteryParams, price_limits: dict | None = None) -> pd.DataFrame:
+    """Daily activated energy and margin (sums of ``activation_quarter_hours``)."""
+    qh = activation_quarter_hours(reserves_by_day, days, ratio, afrr_price, energy, params, price_limits)
+    cols = ["energy_up_mwh", "energy_down_mwh", "margin_up", "margin_down", "margin", "paid_up", "paid_down"]
+    return qh.groupby("business_date", sort=True)[cols].sum().reset_index()
+
+
+def price_limits(afrr_price: pd.DataFrame, start, end, q: float = 0.01) -> dict:
+    """Winsorisation limits: the q and 1-q quantiles of the aFRR activation prices over business dates start..end."""
+    sel = (afrr_price["business_date"] >= start) & (afrr_price["business_date"] <= end)
+    up, down = afrr_price.loc[sel, "afrr_up_price"].dropna(), afrr_price.loc[sel, "afrr_down_price"].dropna()
+    return {"up": (float(up.quantile(q)), float(up.quantile(1 - q))),
+            "down": (float(down.quantile(q)), float(down.quantile(1 - q)))}
+
+
+def summarise(qh: pd.DataFrame, qh_winsor: pd.DataFrame, tail: float = 0.001, min_days: int = 20) -> dict:
+    """Per year (mean per day x 365): margin as computed and with winsorised prices, share of the margin from the
+    ``tail`` best quarter-hours, and the spread of monthly results (months with at least ``min_days`` days)."""
+    daily = qh.groupby("business_date")["margin"].sum()
+    daily_w = qh_winsor.groupby("business_date")["margin"].sum()
+    m = qh["margin"].to_numpy()
+    n_top = max(1, int(round(tail * len(m))))
+    top = np.sort(m)[::-1][:n_top].sum()
+    months = pd.Series(daily.to_numpy(), index=[f"{d:%Y-%m}" for d in daily.index])
+    monthly = months.groupby(level=0).agg(["mean", "size"])
+    monthly = monthly.loc[monthly["size"] >= min_days, "mean"] * 365
+    return {"activation_margin_per_year": daily.mean() * 365,
+            "activation_margin_winsor_per_year": daily_w.mean() * 365,
+            "top_tail_share": top / m.sum() if m.sum() else np.nan,
+            "months": len(monthly), "monthly_min_per_year": monthly.min(),
+            "monthly_median_per_year": monthly.median(), "monthly_max_per_year": monthly.max()}

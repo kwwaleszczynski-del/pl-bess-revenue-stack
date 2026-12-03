@@ -19,7 +19,9 @@ Two views:
 1. ``product_curves``: a block of V MW offered in a single product every hour; mean clearing price and revenue per
    MW of the block as V grows.
 2. ``fleet_equilibrium``: F MW of identical batteries that each run the stacking optimiser. Their offers lower the
-   prices, which changes what each battery offers; the loop is repeated with damping until it settles.
+   prices, which changes what each battery offers; the fleet offers the running average of its best responses
+   (fictitious play), every iteration is settled at the prices the averaged offers set, and the remaining gain of a
+   deviating battery (regret) shows how close this is to an equilibrium.
 
 Usage:
     st = build_stacks(offers, cap_volume, cap_price)
@@ -169,29 +171,78 @@ def _day_rows(st: Stacks, days: list[Day]) -> dict:
     return out
 
 
-def fleet_equilibrium(days: list[Day], st: Stacks, cfg: RunConfig, fleets_mw, iterations: int = 8,
-                      damping: float = 0.5, bid: float = 0.0,
-                      workers: int | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _settle(st: Stacks, rows_of: dict, ref: list[Day], fleet: float, r: dict, bid: float) -> tuple[dict, dict]:
+    """Ex-post settlement of the fleet's offers ``fleet * r`` (business date -> hours x PRODUCTS MW of one battery):
+    revenue of one battery per day and product (PLN) and the clearing prices of every product (hours with demand)."""
+    revenue, prices = {}, {k: [] for k in PRODUCTS}
+    for d in ref:
+        rows = rows_of[d.business_date]
+        rev = np.zeros(len(PRODUCTS))
+        for j, k in enumerate(PRODUCTS):
+            price, accepted = clear(st, k, fleet * r[d.business_date][:, j], bid, rows)
+            rev[j] = float(np.sum(np.where(np.isfinite(price), price, 0.0) * accepted)) / fleet
+            prices[k].append(price[np.isfinite(price)])
+        revenue[d.business_date] = rev
+    return revenue, {k: float(np.mean(np.concatenate(v))) if v else np.nan for k, v in prices.items()}
+
+
+def _daily(frame: pd.DataFrame, column: str) -> dict:
+    return dict(zip(frame["business_date"], frame[column].to_numpy(float), strict=True))
+
+
+def fleet_equilibrium(days: list[Day], st: Stacks, cfg: RunConfig, fleets_mw, iterations: int = 12,
+                      bid: float = 0.0, workers: int | None = None,
+                      settle_last: int = 4) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Stacking revenue of one battery in a fleet of F identical batteries (per MW of battery power).
 
-    Returns (summary per fleet size, convergence log). Each battery can be accepted for at most
-    (MW bought - offers below the bid) / F MW of a product in an hour.
+    The fleet offers ``F * r_bar``, the running average of all best responses so far (fictitious play; the first
+    best response replaces the lone battery's allocation). Each iteration:
+
+    1. the offers ``F * r_bar`` are cleared against the offer stacks; the averaged schedule (reserves ``r_bar``, the
+       averaged arbitrage leg) is **settled at the prices these same offers set**, with pro-rata acceptance when the
+       fleet offers more than can be accepted: ``total``;
+    2. one battery re-optimises at those prices (it can be accepted for at most (MW bought - offers below the bid) / F
+       MW of a product in an hour): ``total_best_response``. ``regret`` = best response - ``total`` is what a single
+       battery could still gain by deviating; it is zero in an equilibrium;
+    3. ``total_herding``: what happens if every battery switches to that best response at once (``F * new_r`` cleared
+       and settled ex post); identical price-takers that all jump to the same corner flood the same products, so this
+       lies below the equilibrium and is shown as a lower bound;
+    4. ``r_bar`` moves to the average of the best responses (weight 1 / iteration).
+
+    The summary averages the last ``settle_last`` iterations and reports their range (``total_lo`` .. ``total_hi``).
+    Returns (summary per fleet size, convergence log).
     """
     rows_of = _day_rows(st, days)
     ref = [d for d in days if d.business_date in rows_of]
     if not ref:
         raise ValueError("no days with offer stacks")
     log.info("fleet equilibrium on %d days, fleets %s MW", len(ref), list(fleets_mw))
+    rev_cols = [f"rev_{k}" for k in PRODUCTS]
+    keep = ["total", "arbitrage", "degradation", *rev_cols, "reserves", *[f"mw_{k}" for k in PRODUCTS],
+            "cycles_per_day", "total_best_response", "regret"]
     summary, conv = [], []
     workers = workers or default_workers()
     pool = nullcontext(None) if workers == 1 else ProcessPoolExecutor(max_workers=workers)
     with pool as ex:
         base = run_configs(ref, [cfg], workers=workers, keep_reserves=True, executor=ex)
-        base_r = dict(zip(base["business_date"], base["reserves"]))
+        base_r = dict(zip(base["business_date"], base["reserves"], strict=True))
         for fleet in fleets_mw:
+            if fleet <= 0:
+                row = {"fleet_mw": fleet, "days": len(base), "iterations_averaged": 0}
+                for c in ["total", "arbitrage", "degradation", *rev_cols]:
+                    row[c] = float(base[c].mean() * 365)
+                row["reserves"] = sum(row[c] for c in rev_cols)
+                row.update({f"mw_{k}": float(base[f"mw_{k}"].mean()) for k in PRODUCTS})
+                row["cycles_per_day"] = float(base["cycles"].mean())
+                row["total_lo"] = row["total_hi"] = row["total_best_response"] = row["total"]
+                row["regret"] = 0.0
+                row["herding_lo"] = row["herding_hi"] = row["total"]
+                summary.append(row)
+                continue
             r_bar = {k: v.copy() for k, v in base_r.items()}
-            result = base
-            for it in range(iterations if fleet > 0 else 0):
+            arb, deg, cyc = _daily(base, "arbitrage"), _daily(base, "degradation"), _daily(base, "cycles")
+            records = []
+            for it in range(1, iterations + 1):
                 prices, limits = {}, {}
                 for d in ref:
                     rows = rows_of[d.business_date]
@@ -205,22 +256,48 @@ def fleet_equilibrium(days: list[Day], st: Stacks, cfg: RunConfig, fleets_mw, it
                             [np.zeros((len(rows), 1)), st.cum[k][rows]], axis=1), axis=1), 0.0).sum(axis=1)
                         lim[:, j] = np.clip((dem - below) / fleet, 0.0, cfg.params.power_mw)
                     prices[d.business_date], limits[d.business_date] = pr, lim
+                # 1. the averaged schedule, settled at the prices its own offers set
+                settled, settled_prices = _settle(st, rows_of, ref, fleet, r_bar, bid)
+                rev = np.vstack([settled[d.business_date] for d in ref])
+                rec = {"fleet_mw": fleet, "iteration": it,
+                       "arbitrage": float(np.mean([arb[d.business_date] for d in ref]) * 365),
+                       "degradation": float(np.mean([deg[d.business_date] for d in ref]) * 365),
+                       **{c: float(rev[:, j].mean() * 365) for j, c in enumerate(rev_cols)},
+                       **{f"mw_{k}": float(np.mean([r_bar[d.business_date][:, j].mean() for d in ref]))
+                          for j, k in enumerate(PRODUCTS)},
+                       "cycles_per_day": float(np.mean([cyc[d.business_date] for d in ref])),
+                       **{f"price_{k}": v for k, v in settled_prices.items()}}
+                rec["reserves"] = sum(rec[c] for c in rev_cols)
+                rec["total"] = rec["arbitrage"] - rec["degradation"] + rec["reserves"]
+                # 2. one battery's best response at those prices
                 result = run_configs(ref, [cfg], workers=workers, keep_reserves=True, reserve_prices=prices,
                                      reserve_limits=limits, executor=ex)
-                new_r = dict(zip(result["business_date"], result["reserves"]))
-                change = float(np.mean([np.abs(new_r[k] - r_bar[k]).mean() for k in r_bar]))
-                r_bar = {k: damping * new_r[k] + (1 - damping) * r_bar[k] for k in r_bar}
-                mean_prices = {k: float(np.nanmean(np.concatenate([prices[d][:, j] for d in prices])))
-                               for j, k in enumerate(PRODUCTS)}
-                conv.append({"fleet_mw": fleet, "iteration": it + 1, "mean_abs_change_mw": change,
-                             "total_per_year": float(result["total"].mean() * 365), **mean_prices})
-                log.info("fleet %s MW, iteration %d: revenue %.0f PLN/MW/yr, schedule change %.4f MW", fleet, it + 1,
-                         result["total"].mean() * 365, change)
-            row = {"fleet_mw": fleet, "days": len(result)}
-            for c in ["total", "arbitrage", "degradation"] + [f"rev_{k}" for k in PRODUCTS]:
-                row[c] = float(result[c].mean() * 365)
-            row["reserves"] = sum(row[f"rev_{k}"] for k in PRODUCTS)
-            row.update({f"mw_{k}": float(result[f"mw_{k}"].mean()) for k in PRODUCTS})
-            row["cycles_per_day"] = float(result["cycles"].mean())
+                new_r = dict(zip(result["business_date"], result["reserves"], strict=True))
+                rec["total_best_response"] = float(result["total"].mean() * 365)
+                rec["regret"] = rec["total_best_response"] - rec["total"]
+                # 3. every battery switching to it at once
+                herd, _ = _settle(st, rows_of, ref, fleet, new_r, bid)
+                herd_rev = np.mean([herd[d.business_date].sum() for d in ref]) * 365
+                rec["total_herding"] = float((result["arbitrage"] - result["degradation"]).mean() * 365 + herd_rev)
+                rec["mean_abs_change_mw"] = float(np.mean([np.abs(new_r[k] - r_bar[k]).mean() for k in r_bar]))
+                records.append(rec)
+                log.info("fleet %s MW, iteration %d: %.0f PLN/MW/yr settled, best response %.0f, herding %.0f",
+                         fleet, it, rec["total"], rec["total_best_response"], rec["total_herding"])
+                # 4. running average of the best responses
+                w = 1.0 / it
+                new_arb, new_deg, new_cyc = (_daily(result, c) for c in ("arbitrage", "degradation", "cycles"))
+                for d in ref:
+                    k = d.business_date
+                    r_bar[k] = r_bar[k] + w * (new_r[k] - r_bar[k])
+                    arb[k] += w * (new_arb[k] - arb[k])
+                    deg[k] += w * (new_deg[k] - deg[k])
+                    cyc[k] += w * (new_cyc[k] - cyc[k])
+            conv += records
+            last = pd.DataFrame(records[-settle_last:])
+            row = {"fleet_mw": fleet, "days": len(ref), "iterations_averaged": len(last)}
+            row.update({c: float(last[c].mean()) for c in keep})
+            row["total_lo"], row["total_hi"] = float(last["total"].min()), float(last["total"].max())
+            herding = last["total_herding"]
+            row["herding_lo"], row["herding_hi"] = float(herding.min()), float(herding.max())
             summary.append(row)
     return pd.DataFrame(summary).set_index("fleet_mw"), pd.DataFrame(conv)

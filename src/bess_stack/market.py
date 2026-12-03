@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 from bess_stack.pse_api import PRODUCTS
 
@@ -137,18 +138,36 @@ def correlations(cap_price: pd.DataFrame, energy: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["year", "product", "n", "pearson", "spearman"]).set_index(["year", "product"])
 
 
-def trends(monthly: pd.DataFrame, min_months: int = 6) -> pd.DataFrame:
-    """Linear trend of the monthly mean price per product: PLN/MW-h per year and log-linear change in % per year."""
+def complete_months(frame: pd.DataFrame) -> list[str]:
+    """Months (YYYY-MM) in which every business date has data, e.g. without the half June 2024 and the running month."""
+    days = pd.Series(sorted(set(frame["business_date"])))
+    labels = days.map(lambda d: f"{d:%Y-%m}")
+    count = labels.value_counts()
+    return sorted(m for m, n in count.items() if n == pd.Period(m).days_in_month)
+
+
+def trends(monthly: pd.DataFrame, min_months: int = 6, level: float = 0.95) -> pd.DataFrame:
+    """Linear trend of the monthly mean price per product: PLN/MW-h per year and log-linear change in % per year with
+    a ``level`` confidence interval (OLS on monthly means, t distribution). Monthly prices are autocorrelated, so the
+    interval is on the narrow side."""
     t = np.asarray([int(m[:4]) + (int(m[5:7]) - 1) / 12 for m in monthly.index])
     rows = []
     for k in PRODUCTS:
         y = monthly[k].to_numpy(float)
         ok = np.isfinite(y) & (y > 0)
-        if ok.sum() < min_months:
+        n = int(ok.sum())
+        if n < min_months:
             continue
         slope, intercept = np.polyfit(t[ok], y[ok], 1)
-        lslope = np.polyfit(t[ok], np.log(y[ok]), 1)[0]
-        rows.append({"product": k, "months": int(ok.sum()), "pln_per_year": slope,
-                     "pct_per_year": 100 * (np.exp(lslope) - 1), "first": y[ok][0], "last": y[ok][-1]})
-    cols = ["product", "months", "pln_per_year", "pct_per_year", "first", "last"]
+        x, ly = t[ok], np.log(y[ok])
+        lslope, lint = np.polyfit(x, ly, 1)
+        resid = ly - (lint + lslope * x)
+        se = np.sqrt(resid @ resid / (n - 2) / np.sum((x - x.mean()) ** 2))
+        q = stats.t.ppf(0.5 + level / 2, n - 2)
+        rows.append({"product": k, "months": n, "first_month": monthly.index[ok][0],
+                     "last_month": monthly.index[ok][-1], "pln_per_year": slope,
+                     "pct_per_year": 100 * (np.exp(lslope) - 1), "pct_lo": 100 * (np.exp(lslope - q * se) - 1),
+                     "pct_hi": 100 * (np.exp(lslope + q * se) - 1), "first": y[ok][0], "last": y[ok][-1]})
+    cols = ["product", "months", "first_month", "last_month", "pln_per_year", "pct_per_year", "pct_lo", "pct_hi",
+            "first", "last"]
     return pd.DataFrame(rows, columns=cols).set_index("product")

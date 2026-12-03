@@ -3,7 +3,7 @@
 Usage:
     python -m bess_stack fetch                         # download all PSE series into data/
     python -m bess_stack report                        # results/, docs/img/ and docs/index.html
-    python -m bess_stack report --offline --today 2026-10-22
+    python -m bess_stack report --offline --today 2026-12-03 --end 2026-10-22   # snapshot of the README
     python -m bess_stack dashboard --out docs          # only the dashboard (used by the scheduled workflow)
     python -m bess_stack report --quick                # no sensitivity runs, two fleet sizes (fast check)
 """
@@ -27,7 +27,10 @@ def _parser() -> argparse.ArgumentParser:
 
     def common(sp):
         sp.add_argument("--data", type=Path, default=Path("data"), help="cache directory (default: data)")
-        sp.add_argument("--today", type=date.fromisoformat, default=None, help="reference date (default: today)")
+        sp.add_argument("--today", type=date.fromisoformat, default=None,
+                        help="date the data were obtained, for the attribution (default: today)")
+        sp.add_argument("--end", type=date.fromisoformat, default=None,
+                        help="last business date to load (default: the day after --today)")
         sp.add_argument("--offline", action="store_true", help="use the cache only")
         sp.add_argument("-v", "--verbose", action="store_true")
 
@@ -35,7 +38,8 @@ def _parser() -> argparse.ArgumentParser:
     common(f)
     f.add_argument("--series", nargs="+", choices=list(SERIES), default=list(SERIES))
     for name in ("report", "dashboard"):
-        r = sub.add_parser(name, help="run the study" if name == "report" else "run the study, write only the dashboard")
+        help_ = "run the study" if name == "report" else "run the study, write only the dashboard"
+        r = sub.add_parser(name, help=help_)
         common(r)
         r.add_argument("--out", type=Path, default=Path("docs"), help="dashboard directory (default: docs)")
         r.add_argument("--results", type=Path, default=Path("results"))
@@ -54,13 +58,13 @@ def main(argv: list[str] | None = None) -> int:
 
     t0 = time.time()
     if args.command == "fetch":
-        data = load_data(args.data, today, HISTORY_START, offline=args.offline, series=args.series)
+        data = load_data(args.data, today, HISTORY_START, end=args.end, offline=args.offline, series=args.series)
         missing = {k: s.missing for k, s in data.status.items() if s.missing}
         if missing:
             log.warning("months without data: %s", missing)
         return 0
 
-    data = load_data(args.data, today, HISTORY_START, offline=args.offline)
+    data = load_data(args.data, today, HISTORY_START, end=args.end, offline=args.offline)
     if data.frames["rce"].empty or data.frames["cap_price"].empty:
         log.error("no energy or capacity prices available")
         return 2

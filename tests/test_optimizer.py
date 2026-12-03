@@ -141,3 +141,26 @@ def test_daylight_saving_days(start, n):
     assert len(day.prices) == n and len(day.hours) == n // 4
     res = solve(day, BatteryParams(), "stacked")
     assert len(res.schedule) == n and len(res.reserves) == n // 4
+
+
+def test_fixed_reserves_are_offered_as_given(days):
+    day = days[1]
+    params = BatteryParams(energy_mwh=2.0)
+    chosen = solve(days[0], params, "stacked").reserves.to_numpy()
+    pi = day.reserve_prices.copy()
+    pi[3, PRODUCTS.index("afrr_up")] = np.nan                  # not bought that hour: the offer is not accepted
+    res = optimize_day(day.prices, day.hour_of, pi, params, STRATEGIES["stacked"], fixed_reserves=chosen)
+    expected = np.where(np.isnan(pi), 0.0, chosen)
+    assert np.allclose(res.reserves.to_numpy(), expected, atol=1e-7)
+    assert res.reserve_revenue["afrr_up"] == pytest.approx(float(np.nansum(pi[:, 2] * chosen[:, 2])))
+
+
+def test_allocation_without_foresight_cannot_beat_perfect_foresight(days):
+    """The previous day's allocation is a feasible point of the perfect-foresight problem of the next day."""
+    params = BatteryParams(energy_mwh=1.0)
+    for strategy in ("reserves", "stacked"):
+        for before, day in zip(days[:-1], days[1:], strict=True):
+            chosen = solve(before, params, strategy).reserves.to_numpy()
+            fixed = optimize_day(day.prices, day.hour_of, day.reserve_prices, params, STRATEGIES[strategy],
+                                 fixed_reserves=chosen)
+            assert fixed.total <= solve(day, params, strategy).total + 1e-4

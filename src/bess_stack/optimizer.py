@@ -19,9 +19,11 @@ The SoC reserve holds at the start and the end of every quarter-hour of hour h: 
 deliverable at full power for T_k hours on top of the arbitrage schedule (``DURATION_REQUIREMENT``). Energy of
 expected activations is not part of the balance (it is priced separately in ``activation.py``).
 
-Everything is known in advance (perfect foresight). In reality balancing capacity is bought on the day before
-delivery, in the morning before the day-ahead auction, so the result is an upper bound of what a battery could
-have earned with these prices and rules.
+Everything is known in advance (perfect foresight), including which product pays most in every hour. In reality
+balancing capacity is bought on the day before delivery, in the morning before the day-ahead auction, so the result
+is an upper bound of what a battery could have earned with these prices and rules. ``fixed_reserves`` evaluates an
+allocation chosen beforehand (for example the previous day's): the MW per product and hour are fixed, only products
+bought in that hour are paid, and the arbitrage schedule is optimised around them.
 
 Usage:
     from bess_stack.optimizer import BatteryParams, STRATEGIES, optimize_day
@@ -96,7 +98,7 @@ class DayResult:
 
 def optimize_day(prices, hour_of, reserve_prices, params: BatteryParams, strategy: Strategy,
                  dt_hours: float = 0.25, duration_req: dict[str, float] | None = None,
-                 reserve_limit=None, mip_rel_gap: float = 1e-5) -> DayResult:
+                 reserve_limit=None, fixed_reserves=None, mip_rel_gap: float = 1e-5) -> DayResult:
     """Solve one day.
 
     prices          energy price per interval (n values, PLN/MWh)
@@ -105,6 +107,8 @@ def optimize_day(prices, hour_of, reserve_prices, params: BatteryParams, strateg
                     NaN means the product was not bought in that hour (the battery cannot sell it)
     reserve_limit   optional H x len(PRODUCTS) upper bound of the MW sold (for example the share of the offers
                     accepted when the market is saturated); defaults to the battery power
+    fixed_reserves  optional H x len(PRODUCTS) MW offered, decided before the prices were known; offers in a product
+                    and hour without purchase (NaN price) are not accepted and count as zero
     """
     p = np.asarray(prices, dtype=float)
     hour_of = np.asarray(hour_of, dtype=int)
@@ -121,7 +125,7 @@ def optimize_day(prices, hour_of, reserve_prices, params: BatteryParams, strateg
     soc0 = params.energy_mwh * params.soc_start
 
     # variable layout: [charge(n), discharge(n), soc(n), u(n), r(H*K) hour-major]
-    ic, idd, isoc, iu, ir = 0, n, 2 * n, 3 * n, 4 * n
+    ic, idd, isoc, ir = 0, n, 2 * n, 4 * n
     nv = 4 * n + H * K
     cost = np.zeros(nv)
     cost[ic:ic + n] = p * dt_hours
@@ -185,8 +189,12 @@ def optimize_day(prices, hour_of, reserve_prices, params: BatteryParams, strateg
     ]
     limit = np.full((H, K), P) if reserve_limit is None else np.clip(np.asarray(reserve_limit, float), 0.0, P)
     r_ub = np.where(sellable, limit, 0.0).ravel()
+    r_lb = np.zeros(H * K)
+    if fixed_reserves is not None:
+        fixed = np.clip(np.asarray(fixed_reserves, float).reshape(H, K), 0.0, P)
+        r_ub = r_lb = np.where(sellable, fixed, 0.0).ravel()
     arb_ub = P if strategy.arbitrage else 0.0
-    lb = np.concatenate([np.zeros(2 * n), np.full(n, e_min), np.zeros(n), np.zeros(H * K)])
+    lb = np.concatenate([np.zeros(2 * n), np.full(n, e_min), np.zeros(n), r_lb])
     ub = np.concatenate([np.full(2 * n, arb_ub), np.full(n, e_max), np.ones(n), r_ub])
     integrality = np.concatenate([np.zeros(3 * n), np.full(n, 1 if strategy.arbitrage else 0), np.zeros(H * K)])
 

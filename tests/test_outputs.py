@@ -33,7 +33,7 @@ def result():
               "sup_volume": sup, "afrr_energy": afrr_energy, "afrr_price": afrr_price,
               "offers": synthetic_offers(price, volume, n=8)}
     data = Data(frames, {k: SeriesStatus(k) for k in frames}, "18 July 2025")
-    return run_analysis(data, workers=1, fleets_mw=(0, 2000), iterations=2)
+    return run_analysis(data, workers=1, fleets_mw=(0, 2000), iterations=3)
 
 
 def test_tables_and_summary(result, tmp_path):
@@ -43,9 +43,11 @@ def test_tables_and_summary(result, tmp_path):
     stacked, arb = s["revenue_last12"]["stacked_2h"], s["revenue_last12"]["arbitrage_2h"]
     assert stacked["total"] >= arb["total"]
     assert s["market_room_mw"]["fcr_up"] == 197
-    assert s["fleet_total_pln_mw_year"]["2000"] <= s["fleet_total_pln_mw_year"]["0"] + 1
+    total, lo, hi = s["fleet_total_pln_mw_year"]["2000"]
+    assert lo <= total <= hi and total <= s["fleet_total_pln_mw_year"]["0"][0] + 1
+    assert s["revenue_last12"]["stacked_2h_persist"]["total"] <= stacked["total"] + 1
     for name in ("annual", "revenue_last12", "market_depth", "saturation_curves", "fleet", "activation",
-                 "capacity_layer", "market_correlation"):
+                 "capacity_layer", "market_correlation", "revenue_spread", "market_trend"):
         assert (tmp_path / f"{name}.csv").exists(), name
     assert not (tmp_path / "_daily.csv").exists()
 

@@ -31,3 +31,18 @@ where = ["src"]
 testpaths = ["tests"]
 pythonpath = ["src"]
 filterwarnings = ["ignore:The 'generic' unit for NumPy timedelta:DeprecationWarning"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/bess_stack/dashboard.py" = ["E501"]   # the HTML/CSS/JS page template
+
+[tool.ruff.lint.isort]
+known-first-party = ["bess_stack"]
+known-local-folder = ["conftest"]
